@@ -17,3 +17,4 @@ class Cliente(Base):
     correo: Mapped[str] = mapped_column(Text, unique=True)
     contrasena: Mapped[str] = mapped_column(Text)
     telefono: Mapped[str] = mapped_column(String(10))
+    imagen_url: Mapped[str | None] = mapped_column(Text)  # logo o foto del registro, opcional

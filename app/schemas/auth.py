@@ -1,7 +1,7 @@
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, Field, HttpUrl, field_validator
 
 Telefono = Field(pattern=r"^[0-9]{10}$")
 
@@ -11,6 +11,7 @@ class RegistroCliente(BaseModel):
     correo: EmailStr
     contrasena: str = Field(min_length=8, max_length=128)
     telefono: str = Telefono
+    imagen_url: HttpUrl | None = None  # logo o foto, opcional
 
     @field_validator("nombre")
     @classmethod
@@ -29,10 +30,10 @@ class RegistroDistribuidor(BaseModel):
     telefono: str = Telefono
     direccion_local: str = Field(min_length=1)
     terminos_condiciones: bool
-    banco: str | None = Field(default=None, max_length=100)
-    titular: str | None = Field(default=None, max_length=200)
-    clabe: str | None = Field(default=None, pattern=r"^[0-9]{18}$")
     porcentaje_anticipo: float = Field(default=50, gt=0, le=100)
+    imagen_url: HttpUrl | None = None  # logo o foto, opcional
+    # Los datos bancarios ya no se piden aquí: el distribuidor los agrega después, ya dentro
+    # de la plataforma, con PUT /me/datos-bancarios.
 
     @field_validator("nombre_marca", "nombre_encargado", "direccion_local")
     @classmethod
@@ -48,13 +49,6 @@ class RegistroDistribuidor(BaseModel):
         if not v:
             raise ValueError("Debes aceptar los términos y condiciones")
         return v
-
-    @model_validator(mode="after")
-    def datos_bancarios_completos(self):
-        campos = [self.banco, self.titular, self.clabe]
-        if any(campos) and not all(campos):
-            raise ValueError("banco, titular y clabe deben enviarse juntos o ninguno")
-        return self
 
 
 class LoginIn(BaseModel):

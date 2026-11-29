@@ -1,10 +1,12 @@
+import uuid
+
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_distribuidor
 from app.core.database import get_db
 from app.core.limiter import limiter
-from app.schemas.perfil import PerfilOut
+from app.schemas.perfil import DatosBancariosIn, PerfilOut
 from app.services import perfil as perfil_service
 
 router = APIRouter(tags=["auth"])
@@ -21,3 +23,17 @@ def mi_perfil(
     (nombre y negocio) y, para el distribuidor, trae también sus datos bancarios y
     su porcentaje de anticipo."""
     return perfil_service.obtener(db, user)
+
+
+@router.put("/me/datos-bancarios", response_model=PerfilOut)
+@limiter.limit("10/minute")
+def guardar_datos_bancarios(
+    request: Request,
+    data: DatosBancariosIn,
+    db: Session = Depends(get_db),
+    id_distribuidor: uuid.UUID = Depends(require_distribuidor),
+):
+    """Guarda los datos bancarios del distribuidor (banco, titular y CLABE de 18 dígitos; los
+    tres son obligatorios). Ya no se piden al registrarse: se agregan aquí, con la sesión
+    iniciada, y se pueden volver a enviar para cambiarlos. Devuelve el perfil actualizado."""
+    return perfil_service.guardar_datos_bancarios(db, id_distribuidor, data)

@@ -20,9 +20,10 @@ def registrar_distribuidor(db: Session, data: RegistroDistribuidor) -> Distribui
         raise Conflicto(MSG_CORREO)
 
     dist = Distribuidor(
-        **data.model_dump(exclude={"correo", "contrasena"}),
+        **data.model_dump(exclude={"correo", "contrasena", "imagen_url"}),
         correo=correo,
         contrasena=hash_password(data.contrasena),
+        imagen_url=str(data.imagen_url) if data.imagen_url else None,
     )
     db.add(dist)
     try:
@@ -43,6 +44,7 @@ def registrar_cliente(db: Session, data: RegistroCliente) -> Cliente:
         correo=correo,
         contrasena=hash_password(data.contrasena),
         telefono=data.telefono,
+        imagen_url=str(data.imagen_url) if data.imagen_url else None,
     )
     db.add(cliente)
     try:

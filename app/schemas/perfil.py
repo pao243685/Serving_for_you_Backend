@@ -1,7 +1,7 @@
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 
 class DatosDistribuidor(BaseModel):
@@ -15,6 +15,22 @@ class DatosDistribuidor(BaseModel):
     porcentaje_anticipo: float
 
 
+class DatosBancariosIn(BaseModel):
+    """Datos para recibir las transferencias del anticipo. Los tres son obligatorios."""
+
+    banco: str = Field(min_length=1, max_length=100)
+    titular: str = Field(min_length=1, max_length=200)
+    clabe: str = Field(pattern=r"^[0-9]{18}$")
+
+    @field_validator("banco", "titular")
+    @classmethod
+    def no_vacio(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("No puede estar vacío")
+        return v
+
+
 class PerfilOut(BaseModel):
     id: uuid.UUID
     rol: Literal["cliente", "distribuidor"]
@@ -22,4 +38,5 @@ class PerfilOut(BaseModel):
     negocio: str  # nombre de la marca (distribuidor) o de la cafetería (cliente)
     correo: str
     telefono: str
+    imagen_url: str | None = None  # logo o foto del registro (opcional)
     distribuidor: DatosDistribuidor | None = None

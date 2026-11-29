@@ -28,5 +28,6 @@ class Distribuidor(Base):
     titular: Mapped[str | None] = mapped_column(String(200))
     clabe: Mapped[str | None] = mapped_column(String(18))
     porcentaje_anticipo: Mapped[float] = mapped_column(Numeric(5, 2), default=50)
+    imagen_url: Mapped[str | None] = mapped_column(Text)  # logo o foto del registro, opcional
 
     productos: Mapped[list["Producto"]] = relationship(back_populates="distribuidor")

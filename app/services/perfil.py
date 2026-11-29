@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import NoAutenticado
 from app.models import Cliente, Distribuidor
-from app.schemas.perfil import DatosDistribuidor, PerfilOut
+from app.schemas.perfil import DatosBancariosIn, DatosDistribuidor, PerfilOut
 
 
 def obtener(db: Session, user: dict) -> PerfilOut:
@@ -25,6 +25,7 @@ def obtener(db: Session, user: dict) -> PerfilOut:
             negocio=d.nombre_marca,
             correo=d.correo,
             telefono=d.telefono,
+            imagen_url=d.imagen_url,
             distribuidor=DatosDistribuidor(
                 nombre_encargado=d.nombre_encargado,
                 direccion_local=d.direccion_local,
@@ -46,6 +47,20 @@ def obtener(db: Session, user: dict) -> PerfilOut:
             negocio=c.nombre,
             correo=c.correo,
             telefono=c.telefono,
+            imagen_url=c.imagen_url,
         )
 
     raise NoAutenticado("Token inválido")
+
+
+def guardar_datos_bancarios(
+    db: Session, id_distribuidor: uuid.UUID, data: DatosBancariosIn
+) -> PerfilOut:
+    """Guarda (o reemplaza) los datos bancarios del distribuidor. Se agregan ya dentro de la
+    plataforma, no en el registro. Devuelve el perfil actualizado."""
+    d = db.get(Distribuidor, id_distribuidor)
+    if d is None:
+        raise NoAutenticado("Usuario no encontrado")
+    d.banco, d.titular, d.clabe = data.banco, data.titular, data.clabe
+    db.commit()
+    return obtener(db, {"sub": str(id_distribuidor), "rol": "distribuidor"})
