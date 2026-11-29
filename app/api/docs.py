@@ -29,6 +29,7 @@ from app.schemas.pedido_distribuidor import (
     PedidoManualCobroUnicoIn,
     PedidoManualIn,
 )
+from app.schemas.perfil import DatosBancariosIn
 from app.schemas.producto import ProductoCreate
 
 log = logging.getLogger(__name__)
@@ -97,6 +98,7 @@ El front no necesita preguntar el rol al iniciar sesión: la respuesta de login 
 |---|---|
 | Iniciar sesión y registro | `POST /auth/login`, `POST /auth/registro/cliente`, `POST /auth/registro/distribuidor` |
 | Cabecera de todas las pantallas | `GET /me` (nombre y negocio de quien inició sesión) |
+| Datos bancarios del distribuidor | `PUT /me/datos-bancarios` (se agregan después del registro, con la sesión iniciada) |
 | Catálogo para cafeterías | `GET /distribuidores`, `GET /distribuidores/{id}/productos` (filtros `categoria`, `unidad_medida`, `q`), `POST /pedidos` |
 | Mis pedidos y rastreo | `GET /mis-pedidos?tab=`, `GET /pedidos/{id}`, `POST /pedidos/{id}/cancelar`, `POST /pedidos/{id}/anticipo/comprobante` |
 | Catálogo de repostería (distribuidor) | `GET /mis-productos`, `POST /productos`, `PATCH /productos/{id}`, `DELETE /productos/{id}`, `GET /categorias` |
@@ -130,8 +132,13 @@ El front no necesita preguntar el rol al iniciar sesión: la respuesta de login 
   cuenta; no se puede iniciar sesión con él) y `direccion_entrega` también es opcional (por defecto «Venta en
   mostrador»): úsala para anotar el nombre del comprador. Con correo, va a nombre de ese cliente registrado.
   El stepper de estos pedidos no tiene pasos 2 ni 3: muéstralos como omitidos.
-- `GET /me` devuelve `nombre` (el encargado, o el negocio si eres cliente) y `negocio`. No hay foto de perfil
-  ni cargo ("Operaciones & Logística", "Gerente Operativo").
+- `GET /me` devuelve `nombre` (el encargado, o el negocio si eres cliente), `negocio` e `imagen_url` (el logo o
+  la foto que se mandó al registrarse, o `null`). No hay cargo ("Operaciones & Logística", "Gerente Operativo").
+- Los dos registros (`/auth/registro/cliente` y `/auth/registro/distribuidor`) aceptan `imagen_url` (opcional, un
+  enlace http o https). El distribuidor ya no manda `banco`, `titular` ni `clabe` al registrarse: los guarda
+  después con `PUT /me/datos-bancarios` (los tres son obligatorios y la `clabe` lleva 18 dígitos). Mientras no
+  los guarde, `GET /me` trae `banco`, `titular` y `clabe` en `null` y la cafetería no sabrá a dónde transferir
+  el anticipo: pídele que los capture al entrar por primera vez.
 - En el carrito, el anticipo se calcula con `distribuidor.porcentaje_anticipo`, que viene en el catálogo.
 - `stock_disponible` es la suma de los lotes sin vencer. Es solo informativo: los pedidos son por encargo, así que
   **no limites el contador del carrito** con ese número (puedes mostrar «Por encargo» cuando sea 0).
@@ -399,6 +406,7 @@ DESCRIPCIONES: dict[str, dict[str, str]] = {
     "PerfilOut": {
         "nombre": "Lo que muestra la cabecera: el encargado si eres distribuidor, el nombre del negocio si eres cliente.",
         "negocio": "Nombre de la marca (distribuidor) o de la cafetería (cliente).",
+        "imagen_url": "Logo o foto que se envió al registrarse (opcional). null si no hay.",
         "distribuidor": "Solo para el rol distribuidor: dirección, datos bancarios y porcentaje de anticipo.",
     },
     "DistribuidorOut": {
@@ -444,6 +452,7 @@ def _ejemplos() -> dict[type, dict]:
             "correo": "gerencia@cacaoygrano.com",
             "contrasena": "MiClave2026",
             "telefono": "9611234567",
+            "imagen_url": "https://ejemplo.com/img/cacao-y-grano.jpg",
         },
         RegistroDistribuidor: {
             "nombre_marca": "La Madrileña",
@@ -453,10 +462,13 @@ def _ejemplos() -> dict[type, dict]:
             "telefono": "9617654321",
             "direccion_local": "Av. Central 123, Centro, Tuxtla Gutiérrez",
             "terminos_condiciones": True,
+            "porcentaje_anticipo": 50,
+            "imagen_url": "https://ejemplo.com/img/la-madrilena.jpg",
+        },
+        DatosBancariosIn: {
             "banco": "BBVA",
             "titular": "Laura Montes Pérez",
             "clabe": "012345678901234567",
-            "porcentaje_anticipo": 50,
         },
         ProductoCreate: {
             "nombre": "Croissant Mantequilla Especial",
