@@ -50,7 +50,7 @@ def generar_orden_manual(
     id_distribuidor: uuid.UUID = Depends(require_distribuidor),
 ):
     """'Generar orden manual': pedido a nombre de un cliente ya registrado (se identifica por
-    su correo). Nace PENDIENTE y reserva el stock igual que uno hecho por el cliente."""
+    su correo). Nace PENDIENTE y es por encargo, igual que uno hecho por el cliente."""
     return pedidos_service.crear_manual(db, id_distribuidor, data)
 
 
@@ -64,7 +64,8 @@ def pedido_manual_cobro_unico(
 ):
     """'Pedido manual cobro único': venta directa. Sin anticipo ni saldo: se cobra el total en un
     solo pago, en efectivo o por transferencia (con comprobante), y el pedido nace ENTREGADO, sin
-    pasar por preparación ni envío. Descuenta el stock de los lotes igual que cualquier otro pedido.
+    pasar por preparación ni envío. Descuenta el stock de los lotes al momento (409 si no
+    alcanza); es la única venta que no es por encargo.
     Con `correo_cliente` va a nombre de ese cliente registrado; sin correo, a nombre del cliente
     genérico «Venta de mostrador» (compradores sin cuenta)."""
     return pedidos_service.crear_manual_cobro_unico(db, id_distribuidor, data)
@@ -103,5 +104,6 @@ def cancelar_pedido_proveedor(
     db: Session = Depends(get_db),
     id_distribuidor: uuid.UUID = Depends(require_distribuidor),
 ):
-    """Cancela con motivo obligatorio mientras no vaya en ruta. Devuelve el stock a sus lotes."""
+    """Cancela con motivo obligatorio mientras no vaya en ruta. No hay stock que devolver:
+    se descuenta al salir de preparación."""
     return pedidos_service.cancelar_proveedor(db, id_distribuidor, id_pedido, data.motivo)
