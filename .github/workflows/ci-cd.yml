@@ -1,13 +1,13 @@
 name: CI/CD backend
 
 # develop: CI + imagen + despliegue automático en AWS (environment "develop").
-# main:    CI + imagen (tag latest) + despliegue con aprobación (environment "production").
+# Es la única rama que publica imagen y despliega.
 # Pull requests: solo CI.
 on:
   pull_request:
-    branches: [develop, main]
+    branches: [develop]
   push:
-    branches: [develop, main]
+    branches: [develop]
   workflow_dispatch:
 
 concurrency:
@@ -20,12 +20,12 @@ permissions:
 env:
   # Usuario de Docker Hub: variable DOCKERHUB_USERNAME (recomendado) o, si no existe, el secreto
   HUB_USER: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
-  # true cuando hay que publicar la imagen: push (o ejecución manual) en develop o main
-  PUBLISH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') }}
+  # true cuando hay que publicar la imagen: push (o ejecución manual) en develop
+  PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/develop' }}
 
 jobs:
   # ------------------------------------------------------------------
-  # 1. CI: calidad, seguridad y pruebas (pull requests, develop y main)
+  # 1. CI: calidad, seguridad y pruebas (pull requests y develop)
   # ------------------------------------------------------------------
   test:
     name: Lint, seguridad y pruebas
@@ -75,12 +75,12 @@ jobs:
           docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest \
             detect --source /repo --no-banner --redact
 
-      # La base viene de su propio repositorio: rama main para main, develop para todo lo demás
+      # La base viene de su propio repositorio, rama develop
       - name: Descargar el repositorio de la BD
         uses: actions/checkout@v4
         with:
           repository: ${{ vars.DB_REPOSITORY || 'Derek-Ortiz/serving-f-u' }}
-          ref: ${{ github.base_ref || (github.ref_name == 'main' && 'main') || 'develop' }}
+          ref: develop
           path: bd
 
       - name: Crear la base con el repositorio de la BD
@@ -97,7 +97,7 @@ jobs:
         run: pytest -q
 
   # ------------------------------------------------------------------
-  # 2. Imagen Docker: se construye y escanea siempre; se sube a Docker Hub en develop y main
+  # 2. Imagen Docker: se construye y escanea siempre; se sube a Docker Hub en develop
   # ------------------------------------------------------------------
   image:
     name: Construir y publicar imagen
@@ -139,27 +139,26 @@ jobs:
         with:
           context: .
           push: true
-          # sha (lo que se despliega) + nombre de la rama; "latest" solo desde main
+          # sha (lo que se despliega) + nombre de la rama + latest
           tags: |
             ${{ env.IMAGE }}:${{ github.sha }}
             ${{ env.IMAGE }}:${{ github.ref_name }}
-            ${{ github.ref == 'refs/heads/main' && format('{0}:latest', env.IMAGE) || '' }}
+            ${{ env.IMAGE }}:latest
           cache-from: type=gha
 
   # ------------------------------------------------------------------
   # 3. CD: despliegue por SSH en la EC2 del backend
-  #    develop -> automático (environment "develop")
-  #    main    -> con aprobación (environment "production", con revisores requeridos)
+  #    solo develop, automático (environment "develop")
   #    GitHub -> EC2 del front (salto) -> EC2 del backend (red privada)
   # ------------------------------------------------------------------
   deploy:
     name: Desplegar en EC2
     needs: image
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
-      name: ${{ github.ref == 'refs/heads/main' && 'production' || 'develop' }}
+      name: develop
     concurrency:
       group: deploy-backend
       cancel-in-progress: false
