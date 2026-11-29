@@ -25,15 +25,26 @@ def mi_perfil(
     return perfil_service.obtener(db, user)
 
 
-@router.put("/me/datos-bancarios", response_model=PerfilOut)
+@router.post("/me/datos-bancarios", response_model=PerfilOut, status_code=201)
 @limiter.limit("10/minute")
-def guardar_datos_bancarios(
+def crear_datos_bancarios(
     request: Request,
     data: DatosBancariosIn,
     db: Session = Depends(get_db),
     id_distribuidor: uuid.UUID = Depends(require_distribuidor),
 ):
-    """Guarda los datos bancarios del distribuidor (banco, titular y CLABE de 18 dígitos; los
-    tres son obligatorios). Ya no se piden al registrarse: se agregan aquí, con la sesión
-    iniciada, y se pueden volver a enviar para cambiarlos. Devuelve el perfil actualizado."""
-    return perfil_service.guardar_datos_bancarios(db, id_distribuidor, data)
+    """Registra por primera vez los datos bancarios del distribuidor (banco, titular y CLABE de
+    18 dígitos) una vez iniciada la sesión."""
+    return perfil_service.crear_datos_bancarios(db, id_distribuidor, data)
+
+
+@router.put("/me/datos-bancarios", response_model=PerfilOut)
+@limiter.limit("10/minute")
+def actualizar_datos_bancarios(
+    request: Request,
+    data: DatosBancariosIn,
+    db: Session = Depends(get_db),
+    id_distribuidor: uuid.UUID = Depends(require_distribuidor),
+):
+    """Actualiza los datos bancarios existentes del distribuidor con la sesión iniciada."""
+    return perfil_service.actualizar_datos_bancarios(db, id_distribuidor, data)

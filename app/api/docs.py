@@ -98,7 +98,7 @@ El front no necesita preguntar el rol al iniciar sesión: la respuesta de login 
 |---|---|
 | Iniciar sesión y registro | `POST /auth/login`, `POST /auth/registro/cliente`, `POST /auth/registro/distribuidor` |
 | Cabecera de todas las pantallas | `GET /me` (nombre y negocio de quien inició sesión) |
-| Datos bancarios del distribuidor | `PUT /me/datos-bancarios` (se agregan después del registro, con la sesión iniciada) |
+| Datos bancarios del distribuidor | `POST /me/datos-bancarios` (alta inicial) y `PUT /me/datos-bancarios` (actualización) después del registro |
 | Catálogo para cafeterías | `GET /distribuidores`, `GET /distribuidores/{id}/productos` (filtros `categoria`, `unidad_medida`, `q`), `POST /pedidos` |
 | Mis pedidos y rastreo | `GET /mis-pedidos?tab=`, `GET /pedidos/{id}`, `POST /pedidos/{id}/cancelar`, `POST /pedidos/{id}/anticipo/comprobante` |
 | Catálogo de repostería (distribuidor) | `GET /mis-productos`, `POST /productos`, `PATCH /productos/{id}`, `DELETE /productos/{id}`, `GET /categorias` |
