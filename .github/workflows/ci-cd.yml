@@ -59,7 +59,7 @@ jobs:
           cache: pip
 
       - name: Instalar dependencias
-        run: pip install -r requirements.txt ruff pytest bandit pip-audit
+        run: pip install -r requirements.txt ruff pytest httpx2 bandit pip-audit
 
       - name: Lint (ruff)
         run: ruff check app
