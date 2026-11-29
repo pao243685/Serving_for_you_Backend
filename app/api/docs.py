@@ -80,7 +80,11 @@ El front no necesita preguntar el rol al iniciar sesión: la respuesta de login 
 | `ENTREGADO` | 4 | Entregado. | Fin. El saldo se liquida contra entrega. |
 | `CANCELADO` | `null` | Cancelado por el cliente o el proveedor. | Si ya había anticipo confirmado, queda `reembolso_pendiente` hasta registrar la devolución. |
 
-- Al crear el pedido se **reserva el stock** (primero los lotes que caducan antes). Cancelar lo devuelve.
+- Los pedidos son **por encargo**: se aceptan aunque no haya existencias. El stock se verifica y se descuenta
+  cuando el pedido sale de preparación (`completar-armado`, o `confirmar-entrega` desde `EN_PROCESO`): se toma de
+  los lotes que caducan antes y, si algún producto no alcanza, responde 409 con los faltantes, no se descuenta
+  nada y el pedido sigue `EN_PROCESO` (el distribuidor registra el lote y reintenta). Solo la venta directa
+  (cobro único) descuenta al crearse. Como cancelar solo se puede hasta `EN_PROCESO`, no hay stock que devolver.
 - El **anticipo** es el `porcentaje_anticipo` del distribuidor (50 % por defecto) y siempre es por transferencia.
   El **saldo** se cobra contra entrega, en efectivo o por transferencia.
 - `estado_cobro` resume el dinero de un pedido; úsalo para las etiquetas de la pantalla de cobranza.
@@ -120,7 +124,8 @@ El front no necesita preguntar el rol al iniciar sesión: la respuesta de login 
 - La orden manual se captura con el correo de un cliente que ya esté registrado.
 - `POST /pedidos/manual-cobro-unico` es la venta directa: sin anticipo ni saldo, con un solo pago por el 100 %
   (EFECTIVO, o TRANSFERENCIA con comprobante). El pedido nace `ENTREGADO` (paso 4) con `estado_cobro` PAGADO, descuenta
-  stock como cualquier pedido y trae un único pago de tipo `FINAL` (no hay pago `ANTICIPO`). No se admite tarjeta.
+  stock al momento (409 si no alcanza) y trae un único pago de tipo `FINAL` (no hay pago `ANTICIPO`). No se
+  admite tarjeta.
   `correo_cliente` es opcional: sin él, la venta va a nombre del cliente genérico «Venta de mostrador» (compradores sin
   cuenta; no se puede iniciar sesión con él) y `direccion_entrega` también es opcional (por defecto «Venta en
   mostrador»): úsala para anotar el nombre del comprador. Con correo, va a nombre de ese cliente registrado.
@@ -128,8 +133,8 @@ El front no necesita preguntar el rol al iniciar sesión: la respuesta de login 
 - `GET /me` devuelve `nombre` (el encargado, o el negocio si eres cliente) y `negocio`. No hay foto de perfil
   ni cargo ("Operaciones & Logística", "Gerente Operativo").
 - En el carrito, el anticipo se calcula con `distribuidor.porcentaje_anticipo`, que viene en el catálogo.
-- `stock_disponible` es la suma de los lotes sin vencer: úsalo para limitar el contador del carrito.
-  Al confirmar, la API vuelve a verificar el stock.
+- `stock_disponible` es la suma de los lotes sin vencer. Es solo informativo: los pedidos son por encargo, así que
+  **no limites el contador del carrito** con ese número (puedes mostrar «Por encargo» cuando sea 0).
 - Los números de las pestañas de los catálogos vienen en `conteos` (por unidad y por categoría).
 """
 
@@ -244,10 +249,6 @@ ERRORES: dict[tuple[str, str], dict[int, tuple[str, list[str]]]] = {
             "El monto del pedido es demasiado pequeño",
         ),
         404: _e("El distribuidor no existe", "Distribuidor no encontrado"),
-        409: _e(
-            "No alcanza el stock (no se descontó nada)",
-            "Stock insuficiente de «Croissant Mantequilla»: disponible 30, pedido 31",
-        ),
     },
     ("GET", "/pedidos/{id_pedido}"): {404: _e(_NO_EXISTE, "Pedido no encontrado")},
     ("POST", "/pedidos/{id_pedido}/cancelar"): {
@@ -304,10 +305,6 @@ ERRORES.update(
                 "El monto del pedido es demasiado pequeño",
             ),
             404: _e("No hay un cliente con ese correo", "No hay un cliente registrado con ese correo"),
-            409: _e(
-                "No alcanza el stock (no se descontó nada)",
-                "Stock insuficiente de «Croissant Mantequilla»: disponible 30, pedido 31",
-            ),
         },
         ("POST", "/pedidos/manual-cobro-unico"): {
             400: _e(
@@ -324,6 +321,8 @@ ERRORES.update(
         ("POST", "/pedidos/{id_pedido}/completar-armado"): {
             404: _e(_NO_EXISTE, "Pedido no encontrado"),
             409: _e(
+                "No alcanza el stock (no se descontó nada) o el pedido no está en preparación",
+                "Stock insuficiente de «Croissant Mantequilla»: disponible 30, pedido 31",
                 "El pedido no está en preparación",
                 "El pedido todavía no tiene el anticipo confirmado",
                 "El pedido ya va en ruta",
@@ -334,6 +333,8 @@ ERRORES.update(
         ("POST", "/pedidos/{id_pedido}/confirmar-entrega"): {
             404: _e(_NO_EXISTE, "Pedido no encontrado"),
             409: _e(
+                "No alcanza el stock (entrega en mostrador) o el pedido no está listo para entregarse",
+                "Stock insuficiente de «Croissant Mantequilla»: disponible 30, pedido 31",
                 "El pedido no está listo para entregarse",
                 "El pedido todavía no tiene el anticipo confirmado",
                 "El pedido ya fue entregado",
@@ -405,7 +406,7 @@ DESCRIPCIONES: dict[str, dict[str, str]] = {
         "direccion_local": "Dirección del local del distribuidor (por ejemplo, para el \"(Centro)\" junto a su nombre).",
     },
     "ProductoPublicoStock": {
-        "stock_disponible": "Unidades en lotes sin vencer. Úsalo para limitar el contador del carrito.",
+        "stock_disponible": "Unidades en lotes sin vencer. Solo informativo: los pedidos son por encargo y no se limitan por este número.",
     },
     "ProductoDuenoStock": {
         "stock_disponible": "Unidades en lotes sin vencer.",
