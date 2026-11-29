@@ -1,25 +1,23 @@
 # Serving for you · Backend
 
-API de **FastAPI + PostgreSQL** de la plataforma *Serving for you*. Este repo incluye
-todo lo necesario para desplegarlo en **AWS EC2** con **GitHub Actions + Docker Hub**,
-tal como lo plantea la guía de despliegue.
+API de **FastAPI** de la plataforma *Serving for you*. Este repo incluye todo lo necesario
+para desplegarla en **AWS EC2** con **GitHub Actions + Docker Hub**.
+
+La **base de datos** (PostgreSQL) vive en su propio repositorio:
+**[Derek-Ortiz/serving-f-u](https://github.com/Derek-Ortiz/serving-f-u)** (esquema, migraciones,
+respaldos y despliegue). Este backend solo se conecta a ella.
 
 ```
 .
 ├── .github/workflows/ci-cd.yml   # CI + CD (lint, seguridad, BD, imagen, deploy SSH)
 ├── app/                          # código FastAPI (api, core, models, schemas, services)
-├── db/
-│   ├── 01_schema.sql … 04_permisos_rls.sql   # esquema v3 (roles, funciones, RLS)
-│   ├── tests/smoke.sql          # pruebas de la BD (las corre el CI)
-│   └── squema-1.0.0.sql         # esquema anterior, sólo como referencia
 ├── deploy/
 │   ├── docker-compose.prod.yml  # se copia a /opt/sfy/docker-compose.yml en la EC2
 │   ├── deploy.sh                # deploy con reversión automática (lo llama el CI)
-│   ├── backup.sh                # respaldo de la BD a S3 (cron horario)
 │   ├── setup-ec2.sh             # prepara la EC2 (Docker, cron, AWS CLI) — una vez
-│   ├── init-db/99_set_backend_password.sh
 │   └── env.example              # plantilla de /opt/sfy/.env
 ├── infra/                       # crear-infra.sh (AWS CLI) + user-data de cada EC2
+├── tests/test_bd.py             # prueba de humo contra la base real (la crea el repo de la BD)
 ├── Dockerfile · .dockerignore
 ├── ruff.toml                    # política de lint (la misma que corre el CI)
 └── requirements.txt
@@ -43,7 +41,8 @@ uvicorn app.main:app --reload
 | Seguridad del código | `bandit -q -r app -ll` |
 | Dependencias vulnerables | `pip-audit -r requirements.txt` |
 | Secretos en el repo/historial | `gitleaks detect` |
-| Esquema + pruebas de la BD | `psql` sobre Postgres 16: `db/01…04.sql` + `db/tests/smoke.sql` |
+| Base de datos | descarga el repo de la BD y crea la base con su `deploy/migrar.sh` (Postgres 16) |
+| Pruebas | `pytest` contra esa base, conectado como `app_backend` (`tests/test_bd.py`) |
 | Pruebas unitarias | `pytest` (código de salida 5 = sin pruebas, se permite) |
 | Imagen Docker | `docker build` + `trivy` (vulnerabilidades CRITICAL) |
 | Publicar | Docker Hub (`$DOCKERHUB_USER/sfy-backend:<sha>` y `:<rama>`) — en `develop` y `main` |
@@ -122,19 +121,28 @@ actualiza ambos en DuckDNS y `SITE_ADDRESS`/`API_ADDRESS` (EC2 A) y `ALLOWED_ORI
 
 ### Base de datos
 
-El servidor crea la BD la primera vez (volumen vacío) con `deploy/init-db/`:
-`01_schema.sh` aplica **`db/squema-1.0.0.sql`** (el esquema que usa el código hoy) y
-`99_set_backend_password.sh` crea `app_backend` con permisos de lectura/escritura (sin
-ser dueño de las tablas). El esquema **v3** (`db/01…04_*.sql`, roles + RLS) se sigue
-probando en el CI y queda listo para cuando el backend use `SET LOCAL ROLE`.
+La despliega su propio repositorio ([serving-f-u](https://github.com/Derek-Ortiz/serving-f-u)) en la misma
+EC2 del backend, como el contenedor **`sfy-db`** dentro de la red Docker **`sfy-red`**:
+
+```
+EC2 B
+├── /opt/sfy-db  (repo de la BD)  sfy-db (postgres:16) · sin puerto publicado · migraciones · respaldos
+└── /opt/sfy     (este repo)      backend → postgresql+psycopg://app_backend@sfy-db:5432/serving
+```
+
+- Las contraseñas (`POSTGRES_PASSWORD`, `APP_BACKEND_PASSWORD`) están en `/opt/sfy/.env` y las usan los
+  dos repos.
+- **Orden:** la base se despliega antes que el backend. `deploy.sh` se detiene si `sfy-db` no está corriendo.
+- Los respaldos horarios a S3 los hace el repo de la BD (`/opt/sfy-db/backup.sh`).
 
 ## Operación
 
 ```bash
 cd /opt/sfy
-docker compose ps                      # estado (db debe estar "healthy")
+docker compose ps                      # backend "Up (healthy)"
 docker compose logs -f --tail=100 backend
-/opt/sfy/backup.sh                     # respaldo manual a S3
+docker ps --filter name=sfy-db         # la base (la administra el repo de la BD)
+bash /opt/sfy-db/backup.sh             # respaldo manual a S3
 ```
 
 Después de cada sesión del lab basta con **Start Lab**: Docker y los contenedores
