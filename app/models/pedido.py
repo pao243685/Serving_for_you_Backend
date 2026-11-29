@@ -21,7 +21,7 @@ class DetallePedido(Base):
     __tablename__ = "detalle_pedidos"
 
     pedido_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("pedidos.id_pedido"), primary_key=True
+        UUID(as_uuid=True), ForeignKey("v_pedidos.id_pedido"), primary_key=True
     )
     producto_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("productos.id_producto"), primary_key=True
@@ -50,7 +50,9 @@ class DetallePedidoLote(Base):
 
 
 class Pedido(Base):
-    __tablename__ = "pedidos"
+    # v_pedidos: vista de la BD que junta el pedido con sus subtipos (cliente, dirección,
+    # programación, cancelación) y la fecha de cada etapa. Admite INSERT y UPDATE.
+    __tablename__ = "v_pedidos"
 
     id_pedido: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -79,7 +81,7 @@ class Pago(Base):
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     pedido_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("pedidos.id_pedido")
+        UUID(as_uuid=True), ForeignKey("v_pedidos.id_pedido")
     )
     tipo: Mapped[str] = mapped_column(String(10))  # ANTICIPO, FINAL
     monto: Mapped[float] = mapped_column(Float)
