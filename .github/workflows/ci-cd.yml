@@ -83,27 +83,7 @@ jobs:
           ref: develop
           path: bd
 
-<<<<<<< HEAD
-      - name: Pruebas de la BD v3 (flujos, triggers y RLS)
-        run: psql -v ON_ERROR_STOP=1 -q -f db/tests/smoke.sql
-
-      # El servidor crea su BD con estos mismos scripts (deploy/init-db): se prueban aquí
-      - name: Esquema actual + usuario app_backend (scripts de inicio del servidor)
-        run: |
-          sudo mkdir -p /schema && sudo cp db/squema-1.0.0.sql /schema/
-          psql -q -c "CREATE DATABASE serving_actual"
-          export POSTGRES_USER=postgres POSTGRES_DB=serving_actual APP_BACKEND_PASSWORD=ci_backend
-          bash deploy/init-db/01_schema.sh
-          bash deploy/init-db/99_set_backend_password.sh
-          PGUSER=app_backend PGPASSWORD=ci_backend psql -d serving_actual -v ON_ERROR_STOP=1 -q \
-            -c "SELECT count(*) FROM distribuidores" -c "SELECT count(*) FROM pedidos"
-          # Las migraciones deben poder aplicarse sobre el esquema actual sin errores
-          for f in db/migraciones/*.sql; do psql -d serving_actual -v ON_ERROR_STOP=1 -q -f "$f"; done
-
-      - name: Pruebas del backend (pytest)
-=======
       - name: Crear la base con el repositorio de la BD
->>>>>>> 2d853cec30e2b7541d67431148a3e4889548f5d1
         env:
           APP_BACKEND_PASSWORD: ci123
         run: PSQL="psql -d serving" bash bd/deploy/migrar.sh bd
@@ -223,12 +203,7 @@ jobs:
         run: |
           ssh backend 'mkdir -p /opt/sfy'
           scp deploy/docker-compose.prod.yml backend:/opt/sfy/docker-compose.yml
-<<<<<<< HEAD
-          scp deploy/deploy.sh deploy/backup.sh backend:/opt/sfy/
-          tar czf - db/squema-1.0.0.sql db/migraciones deploy/init-db | ssh backend 'cd /opt/sfy && tar xzf -'
-=======
           scp deploy/deploy.sh backend:/opt/sfy/
->>>>>>> 2d853cec30e2b7541d67431148a3e4889548f5d1
 
       - name: Desplegar (con reversión automática si falla)
         # SC2029: las variables se expanden en el runner a propósito

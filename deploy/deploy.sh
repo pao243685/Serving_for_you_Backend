@@ -27,20 +27,6 @@ fi
 PREV_TAG="$(get_env BACKEND_TAG)"; PREV_TAG="${PREV_TAG:-latest}"
 REPO="$(get_env DOCKERHUB_USER)/sfy-backend"
 
-# Migraciones de la BD (db/migraciones/*.sql): son idempotentes y solo agregan cosas, así que
-# la versión anterior del backend sigue funcionando si hay que volver atrás. Se aplican antes
-# de tocar el backend: si una falla, el despliegue se detiene y todo queda como estaba.
-docker compose up -d db
-for _ in $(seq 1 30); do
-  if docker compose exec -T db pg_isready -h 127.0.0.1 -U postgres -d serving >/dev/null 2>&1; then break; fi
-  sleep 2
-done
-for f in db/migraciones/*.sql; do
-  [ -e "$f" ] || continue
-  echo ">> Migración $f"
-  docker compose exec -T db psql -v ON_ERROR_STOP=1 -q -U postgres -d serving < "$f"
-done
-
 echo ">> Desplegando $REPO:$NEW_TAG (anterior: $PREV_TAG)"
 set_env BACKEND_TAG "$NEW_TAG"
 docker compose pull backend
