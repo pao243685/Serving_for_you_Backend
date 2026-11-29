@@ -31,6 +31,7 @@ from app.schemas.pedido import (
     ResumenMisPedidos,
     TabPedidos,
 )
+from app.services.imagenes import url_para_mostrar
 
 TABS: dict[str, tuple[str, ...]] = {
     "activos": ("PENDIENTE", "POR_VALIDAR", "EN_PROCESO", "EN_ENVIO"),
@@ -211,13 +212,13 @@ def _armar(db: Session, pedidos: list[Pedido]) -> list[PedidoOut]:
                         estado=x.estado,
                         metodo=x.metodo,
                         referencia=x.referencia,
-                        comprobante_url=x.comprobante_url,
+                        comprobante_url=url_para_mostrar(x.comprobante_url),
                         motivo_rechazo=x.motivo_rechazo,
                         fecha_creacion=_utc(x.fecha_creacion),
                         fecha_comprobante=_utc(x.fecha_comprobante),
                         fecha_validacion=_utc(x.fecha_validacion),
                         fecha_reembolso=_utc(x.fecha_reembolso),
-                        comprobante_reembolso_url=x.comprobante_reembolso_url,
+                        comprobante_reembolso_url=url_para_mostrar(x.comprobante_reembolso_url),
                     )
                     for x in ps
                 ],

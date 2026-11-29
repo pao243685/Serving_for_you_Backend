@@ -64,3 +64,18 @@ def guardar_datos_bancarios(
     d.banco, d.titular, d.clabe = data.banco, data.titular, data.clabe
     db.commit()
     return obtener(db, {"sub": str(id_distribuidor), "rol": "distribuidor"})
+
+
+def guardar_imagen(db: Session, user: dict, url: str) -> PerfilOut:
+    """Guarda la URL de la imagen (ya subida a S3) en el perfil del cliente o distribuidor."""
+    try:
+        uid = uuid.UUID(user["sub"])
+    except (KeyError, ValueError):
+        raise NoAutenticado("Token inválido") from None
+    modelo = Distribuidor if user.get("rol") == "distribuidor" else Cliente
+    cuenta = db.get(modelo, uid)
+    if cuenta is None:
+        raise NoAutenticado("Usuario no encontrado")
+    cuenta.imagen_url = url
+    db.commit()
+    return obtener(db, user)

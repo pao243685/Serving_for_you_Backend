@@ -9,6 +9,7 @@ from app.api.docs import DESCRIPCION, SWAGGER_UI, TAGS, instalar_openapi
 from app.api.routers import (
     auth,
     distribuidores,
+    imagenes,
     lotes,
     pagos,
     pedidos,
@@ -66,6 +67,7 @@ app.include_router(pedidos.router)
 app.include_router(pagos.router)
 app.include_router(pedidos_distribuidor.router)
 app.include_router(perfil.router)
+app.include_router(imagenes.router)
 
 
 @app.get("/health", tags=["health"])

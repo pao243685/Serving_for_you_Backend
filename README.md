@@ -33,7 +33,7 @@ uvicorn app.main:app --reload
 # Health check:  http://127.0.0.1:8000/health  ->  {"status":"ok"}
 ```
 
-## Validaciones del CI (pull requests, `develop` y `main`)
+## Validaciones del CI (pull requests y `develop`)
 
 | Paso | Herramienta |
 |---|---|
@@ -134,6 +134,27 @@ EC2 B
   dos repos.
 - **Orden:** la base se despliega antes que el backend. `deploy.sh` se detiene si `sfy-db` no está corriendo.
 - Los respaldos horarios a S3 los hace el repo de la BD (`/opt/sfy-db/backup.sh`).
+
+### Imágenes (S3)
+
+Las imágenes de productos, la foto o logo del perfil y los comprobantes de pago se guardan en el bucket
+**`sfy-imagenes-278744752123`**. La base solo guarda la URL.
+
+| Endpoint | Qué hace |
+|---|---|
+| `POST /imagenes` (multipart: `tipo`, `archivo`) | Sube el archivo y devuelve `{"url": ...}` para mandarla en `imagen_url` o `comprobante_url` |
+| `PUT /me/imagen` (multipart: `archivo`) | Sube la foto o logo de quien tiene la sesión y la guarda en su perfil |
+
+| Tipo | Carpeta en S3 | Formatos | Acceso |
+|---|---|---|---|
+| `producto` (solo distribuidor) | `productos/` | JPG, PNG, WebP | Público (catálogo) |
+| `perfil` | `perfiles/` | JPG, PNG, WebP | Público (cabecera) |
+| `comprobante` | `comprobantes/` | JPG, PNG, PDF | Privado: la API lo devuelve con un enlace firmado que vence en 60 min |
+
+- Máximo 5 MB (`IMAGEN_MAX_MB`). El formato se revisa por el contenido del archivo, no por su extensión.
+- El backend sube con el rol de la EC2 (`LabInstanceProfile`): no hay llaves de AWS en el servidor. Para que
+  el contenedor pueda usar ese rol, la instancia tiene `http-put-response-hop-limit = 2` en sus metadatos.
+- Se activa con `S3_IMAGENES_BUCKET` en `/opt/sfy/.env`; vacío = subida desactivada (responde 503).
 
 ## Operación
 

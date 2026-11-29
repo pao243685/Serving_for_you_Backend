@@ -175,6 +175,11 @@ TAGS = [
         "name": "pagos",
         "description": "Anticipo, liquidación y reembolsos, y la pantalla de cobranza del distribuidor.",
     },
+    {
+        "name": "imagenes",
+        "description": "Subida de imágenes y comprobantes a S3. La base solo guarda la URL que "
+        "devuelve `POST /imagenes`; la foto del perfil se cambia con `PUT /me/imagen`.",
+    },
     {"name": "health", "description": "Verificación de que el servidor está vivo."},
 ]
 
