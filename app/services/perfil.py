@@ -53,11 +53,52 @@ def obtener(db: Session, user: dict) -> PerfilOut:
     raise NoAutenticado("Token inválido")
 
 
+def _tiene_datos_bancarios(d: Distribuidor) -> bool:
+    return bool(d.banco and d.titular and d.clabe)
+
+
+def crear_datos_bancarios(
+    db: Session, id_distribuidor: uuid.UUID, data: DatosBancariosIn
+) -> PerfilOut:
+    """Registra por primera vez los datos bancarios del distribuidor con la sesión iniciada."""
+    from fastapi import HTTPException, status
+
+    d = db.get(Distribuidor, id_distribuidor)
+    if d is None:
+        raise NoAutenticado("Usuario no encontrado")
+    if _tiene_datos_bancarios(d):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Los datos bancarios ya fueron registrados; usa PUT /me/datos-bancarios para actualizarlos.",
+        )
+    d.banco, d.titular, d.clabe = data.banco, data.titular, data.clabe
+    db.commit()
+    return obtener(db, {"sub": str(id_distribuidor), "rol": "distribuidor"})
+
+
+def actualizar_datos_bancarios(
+    db: Session, id_distribuidor: uuid.UUID, data: DatosBancariosIn
+) -> PerfilOut:
+    """Actualiza los datos bancarios ya registrados del distribuidor."""
+    from fastapi import HTTPException, status
+
+    d = db.get(Distribuidor, id_distribuidor)
+    if d is None:
+        raise NoAutenticado("Usuario no encontrado")
+    if not _tiene_datos_bancarios(d):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Aún no tienes datos bancarios registrados; usa POST /me/datos-bancarios primero.",
+        )
+    d.banco, d.titular, d.clabe = data.banco, data.titular, data.clabe
+    db.commit()
+    return obtener(db, {"sub": str(id_distribuidor), "rol": "distribuidor"})
+
+
 def guardar_datos_bancarios(
     db: Session, id_distribuidor: uuid.UUID, data: DatosBancariosIn
 ) -> PerfilOut:
-    """Guarda (o reemplaza) los datos bancarios del distribuidor. Se agregan ya dentro de la
-    plataforma, no en el registro. Devuelve el perfil actualizado."""
+    """Alias de compatibilidad para guardar/reemplazar datos bancarios."""
     d = db.get(Distribuidor, id_distribuidor)
     if d is None:
         raise NoAutenticado("Usuario no encontrado")
