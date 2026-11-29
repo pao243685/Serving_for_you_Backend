@@ -26,8 +26,9 @@ def crear_pedido(
     db: Session = Depends(get_db),
     id_cliente: uuid.UUID = Depends(require_cliente),
 ):
-    """Confirma el carrito: congela precios, reserva stock (lotes que caducan primero) y
-    genera los pagos de anticipo y saldo. El pedido nace PENDIENTE."""
+    """Confirma el carrito: congela precios y genera los pagos de anticipo y saldo. Es un
+    pedido por encargo: se acepta aunque no haya existencias (el stock se descuenta cuando
+    el distribuidor lo saca de preparación). El pedido nace PENDIENTE."""
     return pedidos_service.crear(db, id_cliente, data)
 
 
@@ -65,7 +66,8 @@ def cancelar_pedido(
     db: Session = Depends(get_db),
     id_cliente: uuid.UUID = Depends(require_cliente),
 ):
-    """Cancela mientras el pedido no vaya en ruta. Devuelve el stock a sus lotes."""
+    """Cancela mientras el pedido no vaya en ruta. No hay stock que devolver: se descuenta al
+    salir de preparación."""
     return pedidos_service.cancelar_cliente(
         db, id_cliente, id_pedido, data.motivo if data else None
     )

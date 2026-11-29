@@ -237,6 +237,82 @@ def _armar(db: Session, pedidos: list[Pedido]) -> list[PedidoOut]:
     return salida
 
 
+# ---------------------------------------------------------------- stock (pedidos por encargo)
+
+
+def reservar_stock(
+    db: Session, cantidades: dict[uuid.UUID, int], nombres: dict[uuid.UUID, str]
+) -> list[tuple[uuid.UUID, uuid.UUID, int]]:
+    """Descuenta `cantidades` (producto -> unidades) de los lotes sin vencer, primero los que
+    caducan antes. Todo o nada: si alguna línea no alcanza responde 409 con todos los
+    faltantes y no se descuenta nada. FOR UPDATE evita descontar dos veces lo mismo cuando
+    varias operaciones coinciden. Devuelve (producto, lote, cantidad) para ligar el descuento
+    al pedido; el commit lo hace quien llama."""
+    ahora = _ahora_utc().replace(tzinfo=None)
+    ids = sorted(cantidades)  # orden fijo: evita bloqueos cruzados entre operaciones simultáneas
+    lotes_de: dict[uuid.UUID, list[Stock]] = {}
+    faltantes: list[str] = []
+    for pid in ids:
+        lotes = list(
+            db.scalars(
+                select(Stock)
+                .join(ProductoStock, ProductoStock.stock_id == Stock.id_stock)
+                .where(
+                    ProductoStock.id_producto == pid,
+                    Stock.stock > 0,
+                    Stock.caducidad > ahora,
+                )
+                .order_by(Stock.caducidad, Stock.id_stock)
+                .with_for_update(of=Stock)
+            ).all()
+        )
+        lotes_de[pid] = lotes
+        disponible = sum(lote.stock for lote in lotes)
+        if disponible < cantidades[pid]:
+            faltantes.append(f"«{nombres[pid]}»: disponible {disponible}, pedido {cantidades[pid]}")
+    if faltantes:
+        db.rollback()  # suelta los bloqueos
+        raise Conflicto("Stock insuficiente de " + "; de ".join(faltantes))
+
+    asignaciones: list[tuple[uuid.UUID, uuid.UUID, int]] = []  # (producto, lote, cantidad)
+    for pid in ids:
+        resto = cantidades[pid]
+        for lote in lotes_de[pid]:
+            if resto == 0:
+                break
+            tomar = min(lote.stock, resto)
+            lote.stock -= tomar
+            resto -= tomar
+            asignaciones.append((pid, lote.id_stock, tomar))
+    return asignaciones
+
+
+def asignar_stock_pedido(db: Session, pedido: Pedido) -> None:
+    """Verifica y descuenta el stock de un pedido por encargo cuando sale de preparación.
+    Si alguna línea no alcanza responde 409 con los faltantes y no cambia nada. Un pedido que
+    ya tiene lotes asignados (creado cuando el stock aún se reservaba al pedir) no se descuenta
+    de nuevo. El commit lo hace quien llama."""
+    ya_asignado = db.scalar(
+        select(DetallePedidoLote.pedido_id)
+        .where(DetallePedidoLote.pedido_id == pedido.id_pedido)
+        .limit(1)
+    )
+    if ya_asignado is not None:
+        return
+    filas = db.execute(
+        select(DetallePedido, Producto)
+        .join(Producto, Producto.id_producto == DetallePedido.producto_id)
+        .where(DetallePedido.pedido_id == pedido.id_pedido)
+    ).all()
+    cantidades = {d.producto_id: d.cantidad for d, _ in filas}
+    nombres = {prod.id_producto: prod.nombre for _, prod in filas}
+    asignaciones = reservar_stock(db, cantidades, nombres)
+    db.add_all(
+        DetallePedidoLote(pedido_id=pedido.id_pedido, producto_id=pid, stock_id=sid, cantidad=cant)
+        for pid, sid, cant in asignaciones
+    )
+
+
 # ---------------------------------------------------------------- casos de uso (cliente)
 
 
@@ -246,8 +322,10 @@ def crear(
     data: PedidoCreate,
     cobro_unico: LiquidacionIn | None = None,
 ) -> PedidoOut:
-    """Crea el pedido y reserva el stock. Con `cobro_unico` es una venta directa: sin anticipo,
-    con un solo pago confirmado por el total, y el pedido nace ENTREGADO."""
+    """Crea el pedido. Los pedidos normales son por encargo: se aceptan aunque no haya
+    existencias y el stock se verifica y se descuenta al salir de preparación (ver
+    `asignar_stock_pedido`). Con `cobro_unico` es una venta directa: sin anticipo, con un solo
+    pago confirmado por el total, el stock se descuenta al momento y el pedido nace ENTREGADO."""
     if db.get(Cliente, id_cliente) is None:
         raise NoAutenticado("Cliente no encontrado")
     dist = db.get(Distribuidor, data.id_distribuidor)
@@ -272,37 +350,12 @@ def crear(
             "Uno o más productos no existen, están desactivados o no son de este distribuidor"
         )
 
-    # Reserva de stock: lotes que caducan primero, sin tocar los vencidos. FOR UPDATE evita
-    # vender dos veces lo mismo cuando entran pedidos al mismo tiempo.
-    ahora = _ahora_utc().replace(tzinfo=None)
+    # Por encargo: el pedido se acepta aunque no haya existencias y el stock se verifica y se
+    # descuenta al salir de preparación. Solo la venta directa (cobro único) descuenta aquí,
+    # porque nace ENTREGADO.
     asignaciones: list[tuple[uuid.UUID, uuid.UUID, int]] = []  # (producto, lote, cantidad)
-    for pid in ids:
-        lotes = db.scalars(
-            select(Stock)
-            .join(ProductoStock, ProductoStock.stock_id == Stock.id_stock)
-            .where(
-                ProductoStock.id_producto == pid,
-                Stock.stock > 0,
-                Stock.caducidad > ahora,
-            )
-            .order_by(Stock.caducidad, Stock.id_stock)
-            .with_for_update(of=Stock)
-        ).all()
-        disponible = sum(lote.stock for lote in lotes)
-        if disponible < cantidades[pid]:
-            db.rollback()  # suelta los bloqueos
-            raise Conflicto(
-                f"Stock insuficiente de «{productos[pid].nombre}»: "
-                f"disponible {disponible}, pedido {cantidades[pid]}"
-            )
-        resto = cantidades[pid]
-        for lote in lotes:
-            if resto == 0:
-                break
-            tomar = min(lote.stock, resto)
-            lote.stock -= tomar
-            resto -= tomar
-            asignaciones.append((pid, lote.id_stock, tomar))
+    if cobro_unico is not None:
+        asignaciones = reservar_stock(db, cantidades, {pid: productos[pid].nombre for pid in ids})
 
     total = _dinero(sum(cantidades[pid] * productos[pid].precio_unitario for pid in ids))
     anticipo = _dinero(total * float(dist.porcentaje_anticipo) / 100)
@@ -482,8 +535,10 @@ def cancelar_cliente(
 
 
 def _cancelar(db: Session, pedido: Pedido, por: str, motivo: str | None) -> PedidoOut:
-    """Cancela un pedido ya bloqueado y validado: devuelve el stock a sus lotes, anula lo no
-    cobrado y lo marca cancelado. `por` es CLIENTE o PROVEEDOR."""
+    """Cancela un pedido ya bloqueado y validado: anula lo no cobrado y lo marca cancelado.
+    Si el pedido ya tenía lotes asignados (los de antes del cambio a encargo) devuelve el
+    stock; los pedidos nuevos no descuentan nada hasta salir de preparación. `por` es CLIENTE
+    o PROVEEDOR."""
     id_pedido = pedido.id_pedido
 
     # Devuelve a cada lote lo que se le había quitado (orden fijo contra bloqueos cruzados)

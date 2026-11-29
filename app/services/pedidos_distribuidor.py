@@ -144,7 +144,10 @@ def listar(
 def completar_armado(
     db: Session, id_distribuidor: uuid.UUID, id_pedido: uuid.UUID
 ) -> PedidoOut:
-    """EN_PROCESO -> EN_ENVIO: el pedido sale a ruta y ya no se puede cancelar."""
+    """EN_PROCESO -> EN_ENVIO: el pedido sale a ruta y ya no se puede cancelar. Aquí se
+    verifica que los lotes sin vencer cubran todas las líneas y se descuenta el stock; si
+    no alcanza, responde 409 con los faltantes, no se descuenta nada y el pedido sigue
+    EN_PROCESO (registra el lote y vuelve a intentar)."""
     pedido = _pedido_bloqueado(db, id_distribuidor, id_pedido)
     if pedido.estatus != "EN_PROCESO":
         _conflicto(
@@ -157,6 +160,7 @@ def completar_armado(
                 "CANCELADO": "El pedido está cancelado",
             }.get(pedido.estatus, "El pedido no está en preparación"),
         )
+    base.asignar_stock_pedido(db, pedido)
     pedido.estatus = "EN_ENVIO"
     return _guardar(db, pedido, "No se pudo completar el armado")
 
@@ -166,7 +170,9 @@ def confirmar_entrega(
 ) -> PedidoOut:
     """EN_ENVIO -> ENTREGADO, o EN_PROCESO -> ENTREGADO ('entrega en mostrador': la
     cafetería pasa a recoger y no hay ruta). No exige que el saldo esté cobrado: la
-    liquidación se registra aparte y el pedido queda con estado_cobro PENDIENTE_LIQUIDAR."""
+    liquidación se registra aparte y el pedido queda con estado_cobro PENDIENTE_LIQUIDAR.
+    Desde EN_PROCESO también verifica y descuenta el stock (el producto sale ahora); si no
+    alcanza, 409 y no cambia nada."""
     pedido = _pedido_bloqueado(db, id_distribuidor, id_pedido)
     if pedido.estatus not in ("EN_PROCESO", "EN_ENVIO"):
         _conflicto(
@@ -178,6 +184,8 @@ def confirmar_entrega(
                 "CANCELADO": "El pedido está cancelado",
             }.get(pedido.estatus, "El pedido no está listo para entregarse"),
         )
+    if pedido.estatus == "EN_PROCESO":  # entrega en mostrador: el producto sale ahora
+        base.asignar_stock_pedido(db, pedido)
     pedido.estatus = "ENTREGADO"
     pedido.fecha_entrega_real = datetime.now(UTC)
     return _guardar(db, pedido, "No se pudo confirmar la entrega")
@@ -186,8 +194,9 @@ def confirmar_entrega(
 def cancelar_proveedor(
     db: Session, id_distribuidor: uuid.UUID, id_pedido: uuid.UUID, motivo: str
 ) -> PedidoOut:
-    """Cancela con motivo hasta que el pedido sale a ruta. Devuelve el stock; si el anticipo
-    ya estaba confirmado queda reembolso_pendiente."""
+    """Cancela con motivo hasta que el pedido sale a ruta. Como el stock se descuenta al
+    salir de preparación, normalmente no hay nada que devolver; si el anticipo ya estaba
+    confirmado queda reembolso_pendiente."""
     pedido = _pedido_bloqueado(db, id_distribuidor, id_pedido)
     if pedido.estatus not in base.CANCELABLES_PROVEEDOR:
         _conflicto(
@@ -202,7 +211,7 @@ def cancelar_proveedor(
 
 
 def crear_manual(db: Session, id_distribuidor: uuid.UUID, data: PedidoManualIn) -> PedidoOut:
-    """Mismo proceso que un pedido del cliente (reserva de stock, anticipo y saldo), pero a
+    """Mismo proceso que un pedido del cliente (por encargo, con anticipo y saldo), pero a
     nombre del cliente indicado. El cliente verá el pedido en 'Mis pedidos'."""
     cliente = db.scalar(select(Cliente).where(Cliente.correo == data.correo_cliente))
     if cliente is None:
@@ -247,7 +256,8 @@ def _cliente_mostrador(db: Session) -> Cliente:
 def crear_manual_cobro_unico(
     db: Session, id_distribuidor: uuid.UUID, data: PedidoManualCobroUnicoIn
 ) -> PedidoOut:
-    """Venta directa: reserva el stock como cualquier pedido, pero sin anticipo ni saldo. Se
+    """Venta directa: descuenta el stock al momento (si no alcanza, 409), sin anticipo ni
+    saldo. Se
     registra un solo pago por el total y el pedido nace ENTREGADO, sin pasar por preparación
     ni envío. Con correo_cliente va a nombre de ese cliente registrado; sin correo, del cliente
     genérico «Venta de mostrador»."""

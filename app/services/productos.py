@@ -79,7 +79,8 @@ def obtener_propio(db: Session, id_distribuidor: uuid.UUID, id_producto: uuid.UU
 
 def _poner_stock_disponible(db: Session, productos: list[Producto]) -> None:
     """Agrega `stock_disponible` a cada producto: unidades en lotes sin vencer, la misma regla
-    con la que se reserva el stock al crear un pedido."""
+    con la que se descuenta el stock al salir de preparación. Es solo informativo: los
+    pedidos son por encargo y no se limitan por este número."""
     if not productos:
         return
     ahora = datetime.now(UTC).replace(tzinfo=None)
