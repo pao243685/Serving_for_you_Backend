@@ -66,7 +66,9 @@ class Pedido(Base):
     # PENDIENTE, POR_VALIDAR, EN_PROCESO, EN_ENVIO, ENTREGADO, CANCELADO
     estatus: Mapped[str] = mapped_column(String(20), default="PENDIENTE")
     direccion_entrega: Mapped[str] = mapped_column(Text)
-    fecha_realizacion: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    fecha_realizacion: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
     fecha_entrega_estimada: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     fecha_entrega_real: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancelado_por: Mapped[str | None] = mapped_column(String(10))  # CLIENTE, PROVEEDOR, SISTEMA

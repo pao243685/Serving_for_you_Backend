@@ -52,10 +52,10 @@ def _ahora_utc() -> datetime:
 
 
 def _utc(dt: datetime | None) -> datetime | None:
-    """Las columnas TIMESTAMP sin zona se guardan en UTC; se devuelven con zona explícita."""
+    """Devuelve la fecha en UTC con zona explícita."""
     if dt is None:
         return None
-    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
 
 
 def _dinero(x: float) -> float:
@@ -248,7 +248,7 @@ def reservar_stock(
     faltantes y no se descuenta nada. FOR UPDATE evita descontar dos veces lo mismo cuando
     varias operaciones coinciden. Devuelve (producto, lote, cantidad) para ligar el descuento
     al pedido; el commit lo hace quien llama."""
-    ahora = _ahora_utc().replace(tzinfo=None)
+    ahora = _ahora_utc()
     ids = sorted(cantidades)  # orden fijo: evita bloqueos cruzados entre operaciones simultáneas
     lotes_de: dict[uuid.UUID, list[Stock]] = {}
     faltantes: list[str] = []

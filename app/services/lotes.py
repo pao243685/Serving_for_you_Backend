@@ -22,11 +22,11 @@ from app.schemas.lote import (
 
 
 def _ahora() -> datetime:
-    return datetime.now(UTC).replace(tzinfo=None)  # naive UTC, como la columna
+    return datetime.now(UTC)
 
 
 def _utc(dt: datetime) -> datetime:
-    return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
 def _vigencia(caducidad: datetime, ahora: datetime) -> Vigencia:
