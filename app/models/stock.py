@@ -15,7 +15,7 @@ class Stock(Base):
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     stock: Mapped[int] = mapped_column(Integer)
-    caducidad: Mapped[datetime] = mapped_column(DateTime)
+    caducidad: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class ProductoStock(Base):
@@ -27,5 +27,7 @@ class ProductoStock(Base):
     id_producto: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("productos.id_producto")
     )
-    fecha_registro: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    fecha_registro: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
     stock_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("stock.id_stock"))

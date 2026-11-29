@@ -16,12 +16,9 @@ class Vigencia(str, Enum):
     LARGA_VIDA = "LARGA_VIDA"  # > 7 días             (azul)
 
 
-def a_utc_naive(dt: datetime) -> datetime:
-    """La columna `caducidad` es TIMESTAMP sin zona: guardamos siempre UTC.
-    Si el front manda fecha sin zona horaria, se toma como UTC."""
-    if dt.tzinfo is not None:
-        dt = dt.astimezone(UTC).replace(tzinfo=None)
-    return dt
+def a_utc(dt: datetime) -> datetime:
+    """Normaliza a UTC con zona. Si el front manda fecha sin zona horaria, se toma como UTC."""
+    return dt.astimezone(UTC) if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
 # ---------------------------------------------------------------- Respuestas
@@ -78,8 +75,8 @@ class LoteCreate(BaseModel):
     @field_validator("caducidad")
     @classmethod
     def caducidad_futura(cls, v: datetime) -> datetime:
-        v = a_utc_naive(v)
-        if v <= datetime.now(UTC).replace(tzinfo=None):
+        v = a_utc(v)
+        if v <= datetime.now(UTC):
             raise ValueError("La caducidad debe ser una fecha futura")
         return v
 
@@ -95,7 +92,7 @@ class LoteUpdate(BaseModel):
     @field_validator("caducidad")
     @classmethod
     def caducidad_utc(cls, v: datetime | None) -> datetime | None:
-        return a_utc_naive(v) if v is not None else v
+        return a_utc(v) if v is not None else v
 
     @model_validator(mode="after")
     def validar(self):

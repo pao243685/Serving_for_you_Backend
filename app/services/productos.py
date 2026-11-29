@@ -83,7 +83,7 @@ def _poner_stock_disponible(db: Session, productos: list[Producto]) -> None:
     pedidos son por encargo y no se limitan por este número."""
     if not productos:
         return
-    ahora = datetime.now(UTC).replace(tzinfo=None)
+    ahora = datetime.now(UTC)
     por_producto = dict(
         db.execute(
             select(ProductoStock.id_producto, func.sum(Stock.stock))

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Lo ejecuta GitHub Actions por SSH:  bash /opt/sfy/deploy.sh <tag-de-la-imagen> [usuario-docker-hub]
 # Descarga la imagen nueva, reinicia el backend y, si no responde, vuelve a la versión anterior.
+# La base de datos la despliega su propio repositorio (contenedor sfy-db en la red sfy-red).
 set -euo pipefail
 cd /opt/sfy
 
@@ -15,6 +16,13 @@ get_env() { grep -E "^$1=" .env | head -n1 | cut -d= -f2- || true; }
 
 # El usuario de Docker Hub lo manda el pipeline (variable DOCKERHUB_USERNAME de GitHub)
 if [ -n "$HUB_USER" ]; then set_env DOCKERHUB_USER "$HUB_USER"; fi
+
+# La base vive en otro repositorio (serving-f-u): debe estar desplegada antes que el backend
+if [ "$(docker inspect -f '{{.State.Running}}' sfy-db 2>/dev/null)" != true ]; then
+  echo "!! La base (contenedor sfy-db) no está corriendo." >&2
+  echo "   Despliega primero el repositorio de la BD: https://github.com/Derek-Ortiz/serving-f-u" >&2
+  exit 1
+fi
 
 PREV_TAG="$(get_env BACKEND_TAG)"; PREV_TAG="${PREV_TAG:-latest}"
 REPO="$(get_env DOCKERHUB_USER)/sfy-backend"

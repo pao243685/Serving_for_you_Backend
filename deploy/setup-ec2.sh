@@ -51,7 +51,7 @@ if [[ "$ROL" == "back" ]]; then
   # Respaldo de la BD a S3 cada hora (si S3_BUCKET está vacío en .env, no hace nada)
   cat > /etc/cron.d/sfy-backup <<'CRON'
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
-15 * * * * ubuntu bash /opt/sfy/backup.sh >> /var/log/sfy-backup.log 2>&1
+15 * * * * ubuntu bash /opt/sfy-db/backup.sh >> /var/log/sfy-backup.log 2>&1
 CRON
   chmod 644 /etc/cron.d/sfy-backup
   touch /var/log/sfy-backup.log && chown ubuntu:ubuntu /var/log/sfy-backup.log

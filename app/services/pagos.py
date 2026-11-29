@@ -290,7 +290,7 @@ def _resumen(db: Session, id_distribuidor: uuid.UUID) -> ResumenCobranza:
     linea = cast(DetallePedido.precio_unitario, Numeric(12, 2)) * DetallePedido.cantidad
     suyo = Pedido.distribuidor_id == id_distribuidor
     vivo = Pedido.estatus != "CANCELADO"
-    desde = (datetime.now(UTC) - timedelta(days=7)).replace(tzinfo=None)
+    desde = datetime.now(UTC) - timedelta(days=7)
     ant, _reemb, _fin = _subconsultas()
 
     total_vendido = db.scalar(
