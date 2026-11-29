@@ -94,6 +94,8 @@ jobs:
           bash deploy/init-db/99_set_backend_password.sh
           PGUSER=app_backend PGPASSWORD=ci_backend psql -d serving_actual -v ON_ERROR_STOP=1 -q \
             -c "SELECT count(*) FROM distribuidores" -c "SELECT count(*) FROM pedidos"
+          # Las migraciones deben poder aplicarse sobre el esquema actual sin errores
+          for f in db/migraciones/*.sql; do psql -d serving_actual -v ON_ERROR_STOP=1 -q -f "$f"; done
 
       - name: Pruebas del backend (pytest)
         env:
@@ -211,7 +213,7 @@ jobs:
           ssh backend 'mkdir -p /opt/sfy/deploy /opt/sfy/db'
           scp deploy/docker-compose.prod.yml backend:/opt/sfy/docker-compose.yml
           scp deploy/deploy.sh deploy/backup.sh backend:/opt/sfy/
-          tar czf - db/squema-1.0.0.sql deploy/init-db | ssh backend 'cd /opt/sfy && tar xzf -'
+          tar czf - db/squema-1.0.0.sql db/migraciones deploy/init-db | ssh backend 'cd /opt/sfy && tar xzf -'
 
       - name: Desplegar (con reversión automática si falla)
         # SC2029: las variables se expanden en el runner a propósito

@@ -30,6 +30,7 @@ CREATE TABLE distribuidores (
     clabe VARCHAR(18)  CHECK (clabe ~ '^[0-9]{18}$'),
     porcentaje_anticipo  NUMERIC(5,2) NOT NULL DEFAULT 50
                          CHECK (porcentaje_anticipo > 0 AND porcentaje_anticipo <= 100),
+    imagen_url TEXT CHECK (TRIM(imagen_url) <> ''),   -- logo o foto, opcional
     CHECK ((banco IS NULL) = (titular IS NULL) AND (banco IS NULL) = (clabe IS NULL))
 
 );
@@ -56,7 +57,8 @@ CREATE TABLE clientes (
     nombre VARCHAR(200) NOT NULL CHECK (TRIM(nombre) <> ''),
     correo TEXT UNIQUE NOT NULL,
     contrasena TEXT NOT NULL,
-    telefono VARCHAR(10) NOT NULL CHECK (telefono ~ '^[0-9]{10}$')
+    telefono VARCHAR(10) NOT NULL CHECK (telefono ~ '^[0-9]{10}$'),
+    imagen_url TEXT CHECK (TRIM(imagen_url) <> '')   -- logo o foto, opcional
 );
 
 -- Mismo nombre + unidad + tamaño no se repite dentro del catálogo de un distribuidor
