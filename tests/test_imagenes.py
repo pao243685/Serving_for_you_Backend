@@ -25,6 +25,9 @@ class S3Falso:
     def put_object(self, Bucket, Key, Body, **extra):
         self.objetos[Key] = (Bucket, Body, extra)
 
+    def delete_object(self, Bucket, Key):
+        self.objetos.pop(Key, None)
+
     def generate_presigned_url(self, operacion, Params, ExpiresIn):
         return f"https://firmado.example/{Params['Key']}?vence={ExpiresIn}"
 
@@ -123,3 +126,57 @@ def test_urls_externas_no_se_firman(s3):
     publica = imagenes._url("productos/a.png")
     assert imagenes.url_para_mostrar(publica) == publica
     assert imagenes.url_para_mostrar(None) is None
+
+
+def _form_distribuidor(correo):
+    return {
+        "nombre_marca": "Dulce Form", "nombre_encargado": "Ana López", "correo": correo,
+        "contrasena": "Clave123!", "telefono": "9611111111", "direccion_local": "Calle 1",
+        "terminos_condiciones": "true",
+    }
+
+
+def test_registro_con_imagen_por_form_data(s3):
+    # Distribuidor con logo: se sube a S3 y el perfil guarda la URL
+    correo = f"rd-{SUFIJO}@prueba.com"
+    r = c.post("/auth/registro/distribuidor", data=_form_distribuidor(correo),
+               files={"imagen": ("logo.png", PNG, "image/png")})
+    assert r.status_code == 201, r.text
+    token = _ok(c.post("/auth/login", json={"correo": correo, "contrasena": "Clave123!"}))
+    perfil = _ok(c.get("/me", headers={"Authorization": "Bearer " + token["access_token"]}))
+    assert "/perfiles/" in perfil["imagen_url"] and perfil["imagen_url"].endswith(".png")
+    assert perfil["imagen_url"].split(".amazonaws.com/")[1] in s3.objetos
+
+    # Cliente por form-data sin imagen
+    r = c.post("/auth/registro/cliente", data={
+        "nombre": "Café Form", "correo": f"rc-{SUFIJO}@prueba.com",
+        "contrasena": "Clave123!", "telefono": "9633333333"})
+    assert r.status_code == 201, r.text
+
+    # Cliente con foto (JPG)
+    r = c.post("/auth/registro/cliente", data={
+        "nombre": "Café Foto", "correo": f"rf-{SUFIJO}@prueba.com",
+        "contrasena": "Clave123!", "telefono": "9633333333"},
+        files={"imagen": ("foto.jpg", JPG, "image/jpeg")})
+    assert r.status_code == 201, r.text
+
+    # Imagen inválida: no se crea la cuenta
+    otro = f"rx-{SUFIJO}@prueba.com"
+    r = c.post("/auth/registro/distribuidor", data=_form_distribuidor(otro),
+               files={"imagen": ("logo.png", b"no es imagen", "image/png")})
+    assert r.status_code == 415
+    assert c.post("/auth/login", json={"correo": otro, "contrasena": "Clave123!"}).status_code == 401
+
+    # Correo repetido: 409 y la imagen subida se borra de S3
+    antes = len(s3.objetos)
+    r = c.post("/auth/registro/distribuidor", data=_form_distribuidor(correo),
+               files={"imagen": ("logo.png", PNG, "image/png")})
+    assert r.status_code == 409
+    assert len(s3.objetos) == antes
+
+    # Campo faltante en form-data: 422 con el campo señalado
+    datos = _form_distribuidor(f"rz-{SUFIJO}@prueba.com")
+    del datos["telefono"]
+    r = c.post("/auth/registro/distribuidor", data=datos)
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["loc"] == ["body", "telefono"]

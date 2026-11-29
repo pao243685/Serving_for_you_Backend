@@ -9,6 +9,7 @@ El tipo real se detecta por los primeros bytes del archivo, no por su nombre ni 
 Content-Type que manda el navegador.
 """
 
+import logging
 import uuid
 from typing import Literal
 from urllib.parse import urlparse
@@ -32,6 +33,7 @@ _CONTENT_TYPE = {
 }
 
 _cliente = None
+logger = logging.getLogger(__name__)
 
 
 class ArchivoInvalido(AppError):
@@ -123,3 +125,14 @@ def url_para_mostrar(url: str | None) -> str | None:
         Params={"Bucket": settings.s3_imagenes_bucket, "Key": key},
         ExpiresIn=settings.comprobante_url_minutos * 60,
     )
+
+
+def borrar(url: str) -> None:
+    """Borra un archivo de nuestro bucket (por ejemplo, si el registro no se completó)."""
+    key = _key_propia(url)
+    if key is None:
+        return
+    try:
+        _s3().delete_object(Bucket=settings.s3_imagenes_bucket, Key=key)
+    except Exception:  # limpieza: no debe ocultar el error original
+        logger.warning("No se pudo borrar %s de S3", key)

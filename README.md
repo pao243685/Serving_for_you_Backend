@@ -144,6 +144,7 @@ Las imágenes de productos, la foto o logo del perfil y los comprobantes de pago
 |---|---|
 | `POST /imagenes` (multipart: `tipo`, `archivo`) | Sube el archivo y devuelve `{"url": ...}` para mandarla en `imagen_url` o `comprobante_url` |
 | `PUT /me/imagen` (multipart: `archivo`) | Sube la foto o logo de quien tiene la sesión y la guarda en su perfil |
+| `POST /auth/registro/cliente` y `/auth/registro/distribuidor` (form-data) | Registro con el archivo `imagen` opcional: se sube a `perfiles/` y se guarda como `imagen_url`. También aceptan JSON, sin archivo |
 
 | Tipo | Carpeta en S3 | Formatos | Acceso |
 |---|---|---|---|
