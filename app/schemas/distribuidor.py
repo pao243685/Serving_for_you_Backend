@@ -12,6 +12,7 @@ class DistribuidorOut(BaseModel):
     nombre_encargado: str
     porcentaje_anticipo: float  # para mostrar el anticipo en el carrito antes de confirmar
     direccion_local: str  # el "(Centro)" junto al nombre: dónde está el local
+    imagen_url: str | None = None  # logo del distribuidor (S3); null si no subió uno
 
 
 class DistribuidoresPage(BaseModel):

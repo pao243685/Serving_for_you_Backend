@@ -160,6 +160,14 @@ def test_registro_con_imagen_por_form_data(s3):
         files={"imagen": ("foto.jpg", JPG, "image/jpeg")})
     assert r.status_code == 201, r.text
 
+    # El logo aparece en la lista de distribuidores y en su catálogo
+    cafe = _ok(c.post("/auth/login", json={"correo": f"rf-{SUFIJO}@prueba.com", "contrasena": "Clave123!"}))
+    hc = {"Authorization": "Bearer " + cafe["access_token"]}
+    lista = _ok(c.get("/distribuidores", headers=hc, params={"q": "Dulce Form"}))["distribuidores"]
+    mio = next(x for x in lista if x["imagen_url"] == perfil["imagen_url"])
+    catalogo = _ok(c.get(f"/distribuidores/{mio['id_distribuidor']}/productos", headers=hc))
+    assert catalogo["distribuidor"]["imagen_url"] == perfil["imagen_url"]
+
     # Imagen inválida: no se crea la cuenta
     otro = f"rx-{SUFIJO}@prueba.com"
     r = c.post("/auth/registro/distribuidor", data=_form_distribuidor(otro),
