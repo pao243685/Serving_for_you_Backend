@@ -4,6 +4,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator, model_validato
 
 from app.schemas.pago import _validar_comprobante
 from app.schemas.pedido import PedidoItemIn, PedidoOut
+from app.schemas.textos import TextoLargo
 
 TabPedidosDistribuidor = Literal["todos", "pendiente", "en_envio", "entregado", "cancelado"]
 
@@ -12,7 +13,7 @@ TabPedidosDistribuidor = Literal["todos", "pendiente", "en_envio", "entregado", 
 
 
 class CancelarProveedorIn(BaseModel):
-    motivo: str = Field(min_length=1, max_length=500)
+    motivo: TextoLargo = Field(min_length=1, max_length=500)
 
     @field_validator("motivo")
     @classmethod
@@ -28,7 +29,7 @@ class PedidoManualIn(BaseModel):
     que ya está registrado (por ejemplo, un pedido por teléfono)."""
 
     correo_cliente: EmailStr
-    direccion_entrega: str = Field(min_length=1, max_length=500)
+    direccion_entrega: TextoLargo = Field(min_length=1, max_length=500)
     items: list[PedidoItemIn] = Field(min_length=1, max_length=50)
 
     @field_validator("correo_cliente")
@@ -59,7 +60,9 @@ class PedidoManualCobroUnicoIn(PedidoManualIn):
 
     # Sin correo, la venta se registra a nombre del cliente genérico «Venta de mostrador»
     correo_cliente: EmailStr | None = None
-    direccion_entrega: str = Field(default="Venta en mostrador", min_length=1, max_length=500)
+    direccion_entrega: TextoLargo = Field(
+        default="Venta en mostrador", min_length=1, max_length=500
+    )
     metodo: Literal["EFECTIVO", "TRANSFERENCIA"]
     comprobante_url: str | None = None
 

@@ -1,10 +1,11 @@
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.producto import CategoriaPostre
 from app.schemas.distribuidor import DistribuidorOut
+from app.schemas.textos import Texto, TextoLargo, UrlHttps
 
 # ---------------------------------------------------------------- Respuestas
 
@@ -73,13 +74,13 @@ class MisProductosPage(BaseModel):
 
 
 class ProductoCreate(BaseModel):
-    nombre: str = Field(min_length=1, max_length=255)
+    nombre: Texto = Field(min_length=1, max_length=255)
     unidad_medida: Literal["KG", "L", "PZ"]
     tamano: Literal["PEQUEÑO", "MEDIANO", "GRANDE"] | None = None
     precio_unitario: float = Field(gt=0, le=1_000_000)
     categoria: CategoriaPostre
-    descripcion_producto: str | None = Field(default=None, max_length=1000)
-    imagen_url: HttpUrl
+    descripcion_producto: TextoLargo | None = Field(default=None, max_length=1000)
+    imagen_url: UrlHttps
 
     @field_validator("nombre")
     @classmethod
@@ -107,13 +108,13 @@ class ProductoUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    nombre: str | None = Field(default=None, min_length=1, max_length=255)
+    nombre: Texto | None = Field(default=None, min_length=1, max_length=255)
     unidad_medida: Literal["KG", "L", "PZ"] | None = None
     tamano: Literal["PEQUEÑO", "MEDIANO", "GRANDE"] | None = None  # null = sin tamaño
     precio_unitario: float | None = Field(default=None, gt=0, le=1_000_000)
     categoria: CategoriaPostre | None = None
-    descripcion_producto: str | None = Field(default=None, max_length=1000)  # null = borrar
-    imagen_url: HttpUrl | None = None
+    descripcion_producto: TextoLargo | None = Field(default=None, max_length=1000)  # null = borrar
+    imagen_url: UrlHttps | None = None
     activo: bool | None = None
 
     @field_validator("nombre")

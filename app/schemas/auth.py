@@ -1,17 +1,19 @@
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field, HttpUrl, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+from app.schemas.textos import Contrasena, Texto, TextoLargo, UrlHttps
 
 Telefono = Field(pattern=r"^[0-9]{10}$")
 
 
 class RegistroCliente(BaseModel):
-    nombre: str = Field(min_length=1, max_length=200)
+    nombre: Texto = Field(min_length=1, max_length=200)
     correo: EmailStr
-    contrasena: str = Field(min_length=8, max_length=128)
+    contrasena: Contrasena = Field(min_length=8, max_length=128)
     telefono: str = Telefono
-    imagen_url: HttpUrl | None = None  # logo o foto, opcional
+    imagen_url: UrlHttps | None = None  # logo o foto, opcional
 
     @field_validator("nombre")
     @classmethod
@@ -23,15 +25,15 @@ class RegistroCliente(BaseModel):
 
 
 class RegistroDistribuidor(BaseModel):
-    nombre_marca: str = Field(min_length=1, max_length=100)
-    nombre_encargado: str = Field(min_length=1, max_length=200)
+    nombre_marca: Texto = Field(min_length=1, max_length=100)
+    nombre_encargado: Texto = Field(min_length=1, max_length=200)
     correo: EmailStr
-    contrasena: str = Field(min_length=8, max_length=128)
+    contrasena: Contrasena = Field(min_length=8, max_length=128)
     telefono: str = Telefono
-    direccion_local: str = Field(min_length=1)
+    direccion_local: TextoLargo = Field(min_length=1, max_length=500)
     terminos_condiciones: bool
     porcentaje_anticipo: float = Field(default=50, gt=0, le=100)
-    imagen_url: HttpUrl | None = None  # logo o foto, opcional
+    imagen_url: UrlHttps | None = None  # logo o foto, opcional
     # Los datos bancarios ya no se piden aquí: el distribuidor los agrega después, ya dentro
     # de la plataforma, con PUT /me/datos-bancarios.
 
@@ -53,7 +55,7 @@ class RegistroDistribuidor(BaseModel):
 
 class LoginIn(BaseModel):
     correo: EmailStr
-    contrasena: str
+    contrasena: str = Field(min_length=1, max_length=128)
     # Opcional: si no viene, se busca el correo en distribuidores y luego en clientes
     rol: Literal["distribuidor", "cliente"] | None = None
 

@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
+from sqlalchemy.exc import DataError
 
 from app.api.docs import DESCRIPCION, SWAGGER_UI, TAGS, instalar_openapi
 from app.api.routers import (
@@ -47,10 +48,16 @@ async def app_error_handler(request: Request, exc: AppError):
     return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
 
+# Texto que PostgreSQL no acepta (p. ej. NUL en un parámetro): 422, no 500
+@app.exception_handler(DataError)
+async def data_error_handler(request: Request, exc: DataError):
+    return JSONResponse({"detail": "Datos no válidos"}, status_code=422)
+
+
 # Firewall de origen (se activa cuando llenes ALLOWED_ORIGINS)
 app.middleware("http")(origin_firewall)
 
-# CORS va al final 
+# CORS va al final
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.origins_list,

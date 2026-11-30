@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, HttpUrl, TypeAdapter, field_validator, model_validator
 
 from app.schemas.pedido import PedidoOut
+from app.schemas.textos import TextoLargo
 
 _URL = TypeAdapter(HttpUrl)
 # Misma regla que el CHECK de la tabla pagos
@@ -57,7 +58,7 @@ class ValidarAnticipoIn(BaseModel):
 
 
 class RechazarIn(BaseModel):
-    motivo: str = Field(min_length=1, max_length=500)
+    motivo: TextoLargo = Field(min_length=1, max_length=500)
 
     @field_validator("motivo")
     @classmethod

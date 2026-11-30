@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.schemas.textos import TextoLargo
+
 TabPedidos = Literal["activos", "entregados", "cancelados"]
 EstadoCobro = Literal[
     "ANTICIPO_PENDIENTE",  # el cliente aún no manda comprobante (o se lo rechazaron)
@@ -26,7 +28,7 @@ class PedidoItemIn(BaseModel):
 
 class PedidoCreate(BaseModel):
     id_distribuidor: uuid.UUID
-    direccion_entrega: str = Field(min_length=1, max_length=500)
+    direccion_entrega: TextoLargo = Field(min_length=1, max_length=500)
     items: list[PedidoItemIn] = Field(min_length=1, max_length=50)
 
     @field_validator("direccion_entrega")
@@ -46,7 +48,7 @@ class PedidoCreate(BaseModel):
 
 
 class CancelarIn(BaseModel):
-    motivo: str | None = Field(default=None, max_length=500)
+    motivo: TextoLargo | None = Field(default=None, max_length=500)
 
     @field_validator("motivo")
     @classmethod
