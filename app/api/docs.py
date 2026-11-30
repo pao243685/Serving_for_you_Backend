@@ -79,7 +79,7 @@ El front no necesita preguntar el rol al iniciar sesión: la respuesta de login 
 | `EN_PROCESO` | 2 | Anticipo confirmado, en preparación. | El distribuidor completa el armado y pasa a `EN_ENVIO`, o confirma la entrega directo (`ENTREGADO`) si la cafetería pasa a recogerlo (entrega en mostrador). El cliente o el distribuidor aún pueden cancelar. |
 | `EN_ENVIO` | 3 | En ruta. **Ya no se puede cancelar.** | El distribuidor confirma la entrega. |
 | `ENTREGADO` | 4 | Entregado. | Fin. El saldo se liquida contra entrega. |
-| `CANCELADO` | `null` | Cancelado por el cliente o el proveedor. | Si ya había anticipo confirmado, queda `reembolso_pendiente` hasta registrar la devolución. |
+| `CANCELADO` | `null` | Cancelado por el cliente o el proveedor. | Si ya había pagos confirmados (anticipo y, si se pagó, el final), queda `reembolso_pendiente` con `monto_por_reembolsar` hasta registrar la devolución. |
 
 - Los pedidos son **por encargo**: se aceptan aunque no haya existencias. El stock se verifica y se descuenta
   cuando el pedido sale de preparación (`completar-armado`, o `confirmar-entrega` desde `EN_PROCESO`): se toma de
@@ -293,7 +293,9 @@ ERRORES: dict[tuple[str, str], dict[int, tuple[str, list[str]]]] = {
         404: _e(_NO_EXISTE, "Pedido no encontrado"),
         409: _e(
             "El saldo no se puede cobrar todavía, o ya se cobró",
-            "El saldo se cobra cuando el pedido va en ruta o ya fue entregado",
+            "El saldo se cobra con el pedido ya en preparación, en ruta o entregado",
+            "El pago en efectivo se registra cuando el pedido va en ruta o ya se entregó; "
+            "antes solo se puede liquidar por transferencia",
             "El anticipo de este pedido no está confirmado",
             "Este pedido ya está liquidado: no hay saldo pendiente",
         ),
@@ -301,8 +303,8 @@ ERRORES: dict[tuple[str, str], dict[int, tuple[str, list[str]]]] = {
     ("POST", "/pedidos/{id_pedido}/reembolso"): {
         404: _e(_NO_EXISTE, "Pedido no encontrado"),
         409: _e(
-            "No hay anticipo por reembolsar, o ya se reembolsó",
-            "Este pedido no tiene un anticipo por reembolsar",
+            "No hay pagos por reembolsar, o ya se reembolsaron",
+            "Este pedido no tiene pagos por reembolsar",
             "El reembolso de este pedido ya se registró",
         ),
     },
@@ -390,7 +392,8 @@ DESCRIPCIONES: dict[str, dict[str, str]] = {
         "estado_cobro": "Resumen del dinero del pedido, para las etiquetas de cobranza.",
         "cancelable_por_cliente": "true si el cliente todavía puede cancelar (aún no va en ruta).",
         "acciones": "Qué botones habilitar según el estado. La API valida el rol de quien ejecuta cada acción.",
-        "reembolso_pendiente": "true si se canceló con anticipo ya confirmado y falta devolverlo.",
+        "reembolso_pendiente": "true si se canceló con pagos confirmados y falta devolverlos.",
+        "monto_por_reembolsar": "Lo cobrado de un pedido cancelado que aún no se devuelve.",
     },
     "PagoOut": {
         "referencia": "Concepto que el cliente debe poner en la transferencia.",
@@ -613,6 +616,7 @@ def _ejemplos() -> dict[type, dict]:
             "saldo_restante": 1182.5,
             "cancelable_por_cliente": True,
             "reembolso_pendiente": False,
+            "monto_por_reembolsar": 0,
             "monto_cobrado": 1182.5,
             "estado_cobro": "PENDIENTE_LIQUIDAR",
             "acciones": {
@@ -623,7 +627,8 @@ def _ejemplos() -> dict[type, dict]:
                 "completar_armado": True,
                 "confirmar_entrega": False,
                 "cancelar_proveedor": True,
-                "registrar_liquidacion": False,
+                "registrar_liquidacion": True,
+                "liquidar_en_efectivo": False,
                 "registrar_reembolso": False,
             },
         },

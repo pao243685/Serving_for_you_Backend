@@ -77,7 +77,8 @@ def registrar_liquidacion(
     db: Session = Depends(get_db),
     id_distribuidor: uuid.UUID = Depends(require_distribuidor),
 ):
-    """'Registrar Liquidación Final': cobra el saldo en efectivo o por transferencia."""
+    """'Registrar Liquidación Final': cobra el saldo. Por transferencia desde que el pedido está
+    en preparación; en efectivo solo en ruta o entregado. No cambia el estatus del pedido."""
     return pagos_service.registrar_liquidacion(db, id_distribuidor, id_pedido, data)
 
 
@@ -90,7 +91,8 @@ def registrar_reembolso(
     db: Session = Depends(get_db),
     id_distribuidor: uuid.UUID = Depends(require_distribuidor),
 ):
-    """Registra la devolución del anticipo de un pedido cancelado (comprobante del reembolso)."""
+    """Registra la devolución de lo cobrado en un pedido cancelado: el anticipo y, si se pagó,
+    también el final (un comprobante para todo)."""
     return pagos_service.registrar_reembolso(db, id_distribuidor, id_pedido, data.comprobante_url)
 
 
