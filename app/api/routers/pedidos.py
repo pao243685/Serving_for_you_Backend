@@ -66,8 +66,12 @@ def cancelar_pedido(
     db: Session = Depends(get_db),
     id_cliente: uuid.UUID = Depends(require_cliente),
 ):
-    """Cancela mientras el pedido no vaya en ruta. No hay stock que devolver: se descuenta al
-    salir de preparación."""
+    """Cancela mientras el pedido no vaya en ruta. Con el pedido en preparación el anticipo no
+    se reembolsa: hay que enviar acepto_retencion: true (sin eso responde 409 con el monto)."""
     return pedidos_service.cancelar_cliente(
-        db, id_cliente, id_pedido, data.motivo if data else None
+        db,
+        id_cliente,
+        id_pedido,
+        data.motivo if data else None,
+        data.acepto_retencion if data else False,
     )

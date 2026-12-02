@@ -111,7 +111,7 @@ def test_cancelar_pagado_completo_reembolsa_todo():
 
 def test_cancelar_solo_con_anticipo_reembolsa_el_anticipo():
     pid = _pedido()
-    p = _ok(c.post(f"/pedidos/{pid}/cancelar", headers=CL, json={}))
+    p = _ok(c.post(f"/pedidos/{pid}/cancelar-proveedor", headers=D, json={"motivo": "Sin insumos"}))
     anticipo = next(x for x in p["pagos"] if x["tipo"] == "ANTICIPO")
     final = next(x for x in p["pagos"] if x["tipo"] == "FINAL")
     assert final["estado"] == "ANULADO"
@@ -124,3 +124,51 @@ def test_cancelar_sin_cobros_no_pide_reembolso():
     p = _ok(c.post(f"/pedidos/{pid}/cancelar", headers=CL, json={}))
     assert p["estado_cobro"] == "SIN_COBROS" and not p["acciones"]["registrar_reembolso"]
     assert c.post(f"/pedidos/{pid}/reembolso", headers=D, json=COMPROBANTE).status_code == 409
+
+
+def test_cliente_cancela_en_preparacion_pierde_el_anticipo():
+    pid = _pedido()
+    p = _ok(c.get(f"/pedidos/{pid}", headers=CL))
+    assert p["estatus"] == "EN_PROCESO" and p["acciones"]["cancelar_retiene_anticipo"]
+    anticipo = next(x for x in p["pagos"] if x["tipo"] == "ANTICIPO")["monto"]
+
+    r = c.post(f"/pedidos/{pid}/cancelar", headers=CL, json={})
+    assert r.status_code == 409 and "no se te reembolsará" in r.json()["detail"]
+    assert _ok(c.get(f"/pedidos/{pid}", headers=CL))["estatus"] == "EN_PROCESO"
+
+    p = _ok(c.post(f"/pedidos/{pid}/cancelar", headers=CL, json={"acepto_retencion": True}))
+    assert p["estatus"] == "CANCELADO" and p["anticipo_retenido"]
+    assert p["estado_cobro"] == "ANTICIPO_RETENIDO" and p["monto_retenido"] == anticipo
+    assert not p["reembolso_pendiente"] and p["monto_por_reembolsar"] == 0
+    assert not p["acciones"]["registrar_reembolso"]
+    r = c.post(f"/pedidos/{pid}/reembolso", headers=D, json=COMPROBANTE)
+    assert r.status_code == 409 and "retenido" in r.json()["detail"]
+    tab = _ok(c.get("/cobranza?tab=reembolsos", headers=D))
+    assert all(x["id_pedido"] != pid for x in tab["pedidos"])
+
+
+def test_cliente_cancela_en_preparacion_con_todo_pagado_recupera_solo_el_final():
+    pid = _pedido()
+    p = _ok(c.post(f"/pedidos/{pid}/liquidacion", headers=D, json=TRANSFERENCIA))
+    final = next(x for x in p["pagos"] if x["tipo"] == "FINAL")["monto"]
+    p = _ok(c.post(f"/pedidos/{pid}/cancelar", headers=CL, json={"acepto_retencion": True}))
+    assert p["estado_cobro"] == "REEMBOLSO_PENDIENTE" and p["monto_por_reembolsar"] == final
+    p = _ok(c.post(f"/pedidos/{pid}/reembolso", headers=D, json=COMPROBANTE))
+    assert p["estado_cobro"] == "ANTICIPO_RETENIDO"
+    anticipo = next(x for x in p["pagos"] if x["tipo"] == "ANTICIPO")
+    assert anticipo["fecha_reembolso"] is None
+
+
+def test_distribuidor_cancela_en_preparacion_si_reembolsa():
+    pid = _pedido()
+    p = _ok(c.post(f"/pedidos/{pid}/cancelar-proveedor", headers=D, json={"motivo": "Sin insumos"}))
+    assert not p["anticipo_retenido"] and p["estado_cobro"] == "REEMBOLSO_PENDIENTE"
+    assert p["monto_retenido"] == 0
+
+
+def test_cliente_cancela_antes_de_preparacion_sin_retencion():
+    pid = _pedido(validado=False)
+    p = _ok(c.get(f"/pedidos/{pid}", headers=CL))
+    assert not p["acciones"]["cancelar_retiene_anticipo"]
+    p = _ok(c.post(f"/pedidos/{pid}/cancelar", headers=CL, json={}))
+    assert p["estatus"] == "CANCELADO" and not p["anticipo_retenido"]

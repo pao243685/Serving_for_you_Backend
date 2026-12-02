@@ -76,7 +76,7 @@ El front no necesita preguntar el rol al iniciar sesión: la respuesta de login 
 |---|---|---|---|
 | `PENDIENTE` | 1 | Creado, falta el comprobante del anticipo (o fue rechazado). | El cliente envía el comprobante, o cancela. |
 | `POR_VALIDAR` | 1 | Comprobante enviado. | El distribuidor lo valida (pasa a `EN_PROCESO`) o lo rechaza (vuelve a `PENDIENTE`). |
-| `EN_PROCESO` | 2 | Anticipo confirmado, en preparación. | El distribuidor completa el armado y pasa a `EN_ENVIO`, o confirma la entrega directo (`ENTREGADO`) si la cafetería pasa a recogerlo (entrega en mostrador). El cliente o el distribuidor aún pueden cancelar. |
+| `EN_PROCESO` | 2 | Anticipo confirmado, en preparación. | El distribuidor completa el armado y pasa a `EN_ENVIO`, o confirma la entrega directo (`ENTREGADO`) si la cafetería pasa a recogerlo (entrega en mostrador). El cliente o el distribuidor aún pueden cancelar. Si cancela el cliente, el anticipo queda retenido (no se reembolsa) y debe aceptarlo con `acepto_retencion: true`; si cancela el distribuidor, lo reembolsa. |
 | `EN_ENVIO` | 3 | En ruta. **Ya no se puede cancelar.** | El distribuidor confirma la entrega. |
 | `ENTREGADO` | 4 | Entregado. | Fin. El saldo se liquida contra entrega. |
 | `CANCELADO` | `null` | Cancelado por el cliente o el proveedor. | Si ya había pagos confirmados (anticipo y, si se pagó, el final), queda `reembolso_pendiente` con `monto_por_reembolsar` hasta registrar la devolución. |
@@ -270,6 +270,8 @@ ERRORES: dict[tuple[str, str], dict[int, tuple[str, list[str]]]] = {
             "El pedido ya va en ruta y no admite cancelación",
             "El pedido ya fue entregado",
             "El pedido ya está cancelado",
+            "El pedido ya está en preparación: si lo cancelas, el anticipo de $500.00 no se te "
+            "reembolsará. Para continuar, confirma que aceptas perderlo (acepto_retencion: true).",
         ),
     },
     ("POST", "/pedidos/{id_pedido}/anticipo/comprobante"): {
@@ -393,6 +395,8 @@ DESCRIPCIONES: dict[str, dict[str, str]] = {
         "cancelable_por_cliente": "true si el cliente todavía puede cancelar (aún no va en ruta).",
         "acciones": "Qué botones habilitar según el estado. La API valida el rol de quien ejecuta cada acción.",
         "reembolso_pendiente": "true si se canceló con pagos confirmados y falta devolverlos.",
+        "anticipo_retenido": "true si el cliente canceló con el pedido en preparación: el anticipo no se reembolsa.",
+        "monto_retenido": "Anticipo que se queda el distribuidor en ese caso.",
         "monto_por_reembolsar": "Lo cobrado de un pedido cancelado que aún no se devuelve.",
     },
     "PagoOut": {
@@ -616,12 +620,15 @@ def _ejemplos() -> dict[type, dict]:
             "saldo_restante": 1182.5,
             "cancelable_por_cliente": True,
             "reembolso_pendiente": False,
+            "anticipo_retenido": False,
+            "monto_retenido": 0,
             "monto_por_reembolsar": 0,
             "monto_cobrado": 1182.5,
             "estado_cobro": "PENDIENTE_LIQUIDAR",
             "acciones": {
                 "subir_comprobante": False,
                 "cancelar_cliente": True,
+                "cancelar_retiene_anticipo": True,
                 "validar_anticipo": False,
                 "rechazar_anticipo": False,
                 "completar_armado": True,

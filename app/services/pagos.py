@@ -181,6 +181,10 @@ def registrar_reembolso(
     if pedido.estatus != "CANCELADO" or not any(x.estado == "CONFIRMADO" for x in pagos):
         _conflicto(db, "Este pedido no tiene pagos por reembolsar")
     pendientes = _por_reembolsar(pedido, pagos)
+    if not pendientes and pedido.anticipo_retenido and not any(x.fecha_reembolso for x in pagos):
+        _conflicto(
+            db, "El anticipo quedó retenido: el cliente canceló con el pedido ya en preparación"
+        )
     if not pendientes:
         _conflicto(db, "El reembolso de este pedido ya se registró")
 
@@ -209,6 +213,8 @@ def _subconsultas():
         Pago.pedido_id == Pedido.id_pedido,
         Pago.estado == "CONFIRMADO",
         Pago.fecha_reembolso.is_(None),
+        # el anticipo retenido (el cliente canceló en preparación) no se devuelve
+        ~and_(Pago.tipo == "ANTICIPO", Pedido.anticipo_retenido),
     )
     fin_estado = (
         select(Pago.estado)

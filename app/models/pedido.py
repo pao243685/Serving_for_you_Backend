@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
@@ -74,6 +75,9 @@ class Pedido(Base):
     cancelado_por: Mapped[str | None] = mapped_column(String(10))  # CLIENTE, PROVEEDOR, SISTEMA
     motivo_cancelacion: Mapped[str | None] = mapped_column(Text)
     fecha_cancelacion: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Lo calcula la BD: el cliente canceló con el pedido EN_PROCESO, así que el anticipo no se
+    # reembolsa. Solo lectura.
+    anticipo_retenido: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class Pago(Base):

@@ -77,10 +77,24 @@ ESTADOS_EFECTIVO = ("EN_ENVIO", "ENTREGADO")  # el efectivo se recibe al entrega
 
 
 def _por_reembolsar(pedido: Pedido, pagos: list[Pago]) -> list[Pago]:
-    """Pagos cobrados de un pedido cancelado que aún no se devuelven (anticipo y final)."""
+    """Pagos cobrados de un pedido cancelado que aún no se devuelven (anticipo y final).
+    Si el cliente canceló con el pedido en preparación, el anticipo queda retenido y no cuenta."""
     if pedido.estatus != "CANCELADO":
         return []
-    return [x for x in pagos if x.estado == "CONFIRMADO" and x.fecha_reembolso is None]
+    return [
+        x
+        for x in pagos
+        if x.estado == "CONFIRMADO"
+        and x.fecha_reembolso is None
+        and not (x.tipo == "ANTICIPO" and pedido.anticipo_retenido)
+    ]
+
+
+def _retenido(pedido: Pedido, anticipo: Pago | None) -> float:
+    """Anticipo que se queda el distribuidor porque el cliente canceló en preparación."""
+    if pedido.anticipo_retenido and anticipo is not None and anticipo.estado == "CONFIRMADO":
+        return _dinero(anticipo.monto)
+    return 0.0
 
 
 def _acciones(pedido: Pedido, anticipo: Pago | None, final: Pago | None) -> AccionesPedido:
@@ -98,6 +112,7 @@ def _acciones(pedido: Pedido, anticipo: Pago | None, final: Pago | None) -> Acci
     return AccionesPedido(
         subir_comprobante=est == "PENDIENTE" and ant in ("PENDIENTE", "RECHAZADO"),
         cancelar_cliente=est in CANCELABLES_CLIENTE,
+        cancelar_retiene_anticipo=est == "EN_PROCESO" and anticipo_ok,
         validar_anticipo=est == "POR_VALIDAR" and ant == "POR_VALIDAR",
         rechazar_anticipo=est == "POR_VALIDAR" and ant == "POR_VALIDAR",
         completar_armado=est == "EN_PROCESO",
@@ -114,7 +129,9 @@ def _estado_cobro(pedido: Pedido, anticipo: Pago | None, final: Pago | None) -> 
         pagos = [x for x in (anticipo, final) if x is not None]
         if not any(x.estado == "CONFIRMADO" for x in pagos):
             return "SIN_COBROS"
-        return "REEMBOLSO_PENDIENTE" if _por_reembolsar(pedido, pagos) else "REEMBOLSADO"
+        if _por_reembolsar(pedido, pagos):
+            return "REEMBOLSO_PENDIENTE"
+        return "ANTICIPO_RETENIDO" if pedido.anticipo_retenido else "REEMBOLSADO"
     if anticipo is None and final is not None and final.estado == "CONFIRMADO":
         return "PAGADO"  # cobro único: se pagó todo de una vez, sin anticipo
     if anticipo is None or anticipo.estado in ("PENDIENTE", "RECHAZADO"):
@@ -238,6 +255,8 @@ def _armar(db: Session, pedidos: list[Pedido]) -> list[PedidoOut]:
                 cancelable_por_cliente=p.estatus in CANCELABLES_CLIENTE,
                 reembolso_pendiente=bool(_por_reembolsar(p, ps)),
                 monto_por_reembolsar=_dinero(sum(x.monto for x in _por_reembolsar(p, ps))),
+                anticipo_retenido=p.anticipo_retenido,
+                monto_retenido=_retenido(p, anticipo),
                 monto_cobrado=_dinero(sum(x.monto for x in ps if x.estado == "CONFIRMADO")),
                 estado_cobro=_estado_cobro(p, anticipo, final),
                 acciones=_acciones(p, anticipo, final),
@@ -521,7 +540,11 @@ def obtener(db: Session, user: dict, id_pedido: uuid.UUID) -> PedidoOut:
 
 
 def cancelar_cliente(
-    db: Session, id_cliente: uuid.UUID, id_pedido: uuid.UUID, motivo: str | None
+    db: Session,
+    id_cliente: uuid.UUID,
+    id_pedido: uuid.UUID,
+    motivo: str | None,
+    acepto_retencion: bool = False,
 ) -> PedidoOut:
     pedido = db.scalar(
         select(Pedido)
@@ -539,6 +562,20 @@ def cancelar_cliente(
         }.get(pedido.estatus, "El pedido no se puede cancelar en este estado")
         db.rollback()
         raise Conflicto(razon)
+
+    # En preparación el distribuidor ya invirtió en el pedido: el anticipo no se reembolsa
+    # (la BD marca la cancelación con anticipo_retenido). El cliente debe aceptarlo antes.
+    if pedido.estatus == "EN_PROCESO" and not acepto_retencion:
+        anticipo = db.scalar(
+            select(Pago).where(Pago.pedido_id == id_pedido, Pago.tipo == "ANTICIPO")
+        )
+        if anticipo is not None and anticipo.estado == "CONFIRMADO":
+            db.rollback()
+            raise Conflicto(
+                f"El pedido ya está en preparación: si lo cancelas, el anticipo de "
+                f"${_dinero(anticipo.monto):,.2f} no se te reembolsará. Para continuar, "
+                "confirma que aceptas perderlo (acepto_retencion: true)."
+            )
 
     return _cancelar(db, pedido, "CLIENTE", motivo)
 
@@ -562,7 +599,8 @@ def _cancelar(db: Session, pedido: Pedido, por: str, motivo: str | None) -> Pedi
         )
 
     # Pagos: lo no cobrado se anula. Lo ya CONFIRMADO (anticipo y, si se pagó, el final) se
-    # queda así: hay que reembolsarlo y el pedido lo marca con reembolso_pendiente.
+    # queda así: hay que reembolsarlo y el pedido lo marca con reembolso_pendiente, salvo el
+    # anticipo cuando el cliente cancela en preparación (queda retenido).
     for pago in db.scalars(select(Pago).where(Pago.pedido_id == id_pedido)):
         if pago.estado in ("PENDIENTE", "POR_VALIDAR") or (pago.tipo == "FINAL" and pago.estado != "CONFIRMADO"):
             pago.estado = "ANULADO"

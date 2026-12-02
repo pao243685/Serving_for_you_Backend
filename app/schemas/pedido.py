@@ -14,6 +14,7 @@ EstadoCobro = Literal[
     "PAGADO",  # todo cobrado
     "REEMBOLSO_PENDIENTE",  # cancelado con anticipo confirmado, falta devolverlo
     "REEMBOLSADO",
+    "ANTICIPO_RETENIDO",  # el cliente canceló en preparación: el anticipo no se devuelve
     "SIN_COBROS",  # cancelado sin que se haya cobrado nada
 ]
 
@@ -49,6 +50,8 @@ class PedidoCreate(BaseModel):
 
 class CancelarIn(BaseModel):
     motivo: TextoLargo | None = Field(default=None, max_length=500)
+    # Con el pedido en preparación el anticipo no se reembolsa: el cliente debe aceptarlo
+    acepto_retencion: bool = False
 
     @field_validator("motivo")
     @classmethod
@@ -113,6 +116,7 @@ class AccionesPedido(BaseModel):
 
     subir_comprobante: bool  # cliente: enviar el comprobante del anticipo
     cancelar_cliente: bool  # cliente
+    cancelar_retiene_anticipo: bool  # cliente: si cancela ahora (EN_PROCESO) pierde el anticipo
     validar_anticipo: bool  # distribuidor
     rechazar_anticipo: bool  # distribuidor
     completar_armado: bool  # distribuidor: el pedido sale a ruta
@@ -148,6 +152,8 @@ class PedidoOut(BaseModel):
     cancelable_por_cliente: bool
     reembolso_pendiente: bool  # cancelado con pagos confirmados que falta devolver
     monto_por_reembolsar: float  # lo cobrado de un pedido cancelado que aún no se devuelve
+    anticipo_retenido: bool  # el cliente canceló en preparación y el anticipo no se reembolsa
+    monto_retenido: float  # anticipo que se queda el distribuidor
     monto_cobrado: float  # suma de los pagos ya CONFIRMADOS
     estado_cobro: EstadoCobro
     acciones: AccionesPedido
