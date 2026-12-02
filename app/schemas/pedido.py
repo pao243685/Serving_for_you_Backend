@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.schemas.textos import TextoLargo
+
 TabPedidos = Literal["activos", "entregados", "cancelados"]
 EstadoCobro = Literal[
     "ANTICIPO_PENDIENTE",  # el cliente aún no manda comprobante (o se lo rechazaron)
@@ -26,7 +28,7 @@ class PedidoItemIn(BaseModel):
 
 class PedidoCreate(BaseModel):
     id_distribuidor: uuid.UUID
-    direccion_entrega: str = Field(min_length=1, max_length=500)
+    direccion_entrega: TextoLargo = Field(min_length=1, max_length=500)
     items: list[PedidoItemIn] = Field(min_length=1, max_length=50)
 
     @field_validator("direccion_entrega")
@@ -46,7 +48,7 @@ class PedidoCreate(BaseModel):
 
 
 class CancelarIn(BaseModel):
-    motivo: str | None = Field(default=None, max_length=500)
+    motivo: TextoLargo | None = Field(default=None, max_length=500)
 
     @field_validator("motivo")
     @classmethod
@@ -116,8 +118,9 @@ class AccionesPedido(BaseModel):
     completar_armado: bool  # distribuidor: el pedido sale a ruta
     confirmar_entrega: bool  # distribuidor
     cancelar_proveedor: bool  # distribuidor
-    registrar_liquidacion: bool  # distribuidor: cobrar el saldo
-    registrar_reembolso: bool  # distribuidor: devolver un anticipo ya confirmado
+    registrar_liquidacion: bool  # distribuidor: cobrar el saldo (por transferencia desde EN_PROCESO)
+    liquidar_en_efectivo: bool  # distribuidor: el saldo en efectivo, solo EN_ENVIO o ENTREGADO
+    registrar_reembolso: bool  # distribuidor: devolver lo cobrado de un pedido cancelado
 
 
 class PedidoOut(BaseModel):
@@ -143,7 +146,8 @@ class PedidoOut(BaseModel):
     anticipo_pagado: bool  # el proveedor ya confirmó el anticipo
     saldo_restante: float  # lo que falta por liquidar contra entrega
     cancelable_por_cliente: bool
-    reembolso_pendiente: bool  # cancelado con anticipo ya confirmado, falta devolverlo
+    reembolso_pendiente: bool  # cancelado con pagos confirmados que falta devolver
+    monto_por_reembolsar: float  # lo cobrado de un pedido cancelado que aún no se devuelve
     monto_cobrado: float  # suma de los pagos ya CONFIRMADOS
     estado_cobro: EstadoCobro
     acciones: AccionesPedido

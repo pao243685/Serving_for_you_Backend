@@ -17,7 +17,7 @@ from app.schemas.pago import (
     TabCobranza,
 )
 from app.schemas.pedido import PedidoOut
-from app.services.pedidos import _armar
+from app.services.pedidos import ESTADOS_EFECTIVO, _armar, _por_reembolsar
 
 # ---------------------------------------------------------------- helpers internos
 
@@ -139,11 +139,18 @@ def rechazar_anticipo(
 def registrar_liquidacion(
     db: Session, id_distribuidor: uuid.UUID, id_pedido: uuid.UUID, data: LiquidacionIn
 ) -> PedidoOut:
-    """Cobra el saldo contra entrega. No cambia el estatus del pedido (eso es 'confirmar
-    entrega'); se puede registrar con el pedido en ruta o ya entregado."""
+    """Cobra el saldo. No cambia el estatus del pedido (eso es 'confirmar entrega'): el cobro
+    y la entrega van por separado. Por transferencia se puede liquidar desde que el pedido está en
+    preparación (prepago); en efectivo solo con el pedido en ruta o ya entregado."""
     pedido = _pedido_bloqueado(db, id_pedido, distribuidor_id=id_distribuidor)
     if pedido.estatus not in ("EN_PROCESO", "EN_ENVIO", "ENTREGADO"):
         _conflicto(db, "El saldo se cobra con el pedido ya en preparación, en ruta o entregado")
+    if data.metodo == "EFECTIVO" and pedido.estatus not in ESTADOS_EFECTIVO:
+        _conflicto(
+            db,
+            "El pago en efectivo se registra cuando el pedido va en ruta o ya se entregó; "
+            "antes solo se puede liquidar por transferencia",
+        )
     anticipo = _pago(db, id_pedido, "ANTICIPO")
     final = _pago(db, id_pedido, "FINAL")
     if anticipo is None and final is not None and final.estado == "CONFIRMADO":
@@ -165,16 +172,22 @@ def registrar_liquidacion(
 def registrar_reembolso(
     db: Session, id_distribuidor: uuid.UUID, id_pedido: uuid.UUID, url: str
 ) -> PedidoOut:
-    """Cierra un pedido cancelado devolviendo el anticipo que ya se había confirmado."""
+    """Cierra un pedido cancelado devolviendo todo lo que se había cobrado (el anticipo y, si
+    se pagó, también el final). Un solo comprobante cubre la devolución completa."""
     pedido = _pedido_bloqueado(db, id_pedido, distribuidor_id=id_distribuidor)
-    anticipo = _pago(db, id_pedido, "ANTICIPO")
-    if pedido.estatus != "CANCELADO" or anticipo is None or anticipo.estado != "CONFIRMADO":
-        _conflicto(db, "Este pedido no tiene un anticipo por reembolsar")
-    if anticipo.fecha_reembolso is not None:
+    pagos = list(
+        db.scalars(select(Pago).where(Pago.pedido_id == id_pedido).with_for_update())
+    )
+    if pedido.estatus != "CANCELADO" or not any(x.estado == "CONFIRMADO" for x in pagos):
+        _conflicto(db, "Este pedido no tiene pagos por reembolsar")
+    pendientes = _por_reembolsar(pedido, pagos)
+    if not pendientes:
         _conflicto(db, "El reembolso de este pedido ya se registró")
 
-    anticipo.comprobante_reembolso_url = url
-    anticipo.fecha_reembolso = _ahora()
+    ahora = _ahora()
+    for pago in pendientes:
+        pago.comprobante_reembolso_url = url
+        pago.fecha_reembolso = ahora
     return _guardar(db, pedido, "No se pudo registrar el reembolso")
 
 
@@ -191,7 +204,12 @@ def _subconsultas():
         )
 
     ant_estado = de_anticipo(Pago.estado)
-    ant_reembolso = de_anticipo(Pago.fecha_reembolso)
+    # Pedido con algún pago cobrado que aún no se devuelve (si se cancela, hay que reembolsarlo)
+    ant_reembolso = exists().where(
+        Pago.pedido_id == Pedido.id_pedido,
+        Pago.estado == "CONFIRMADO",
+        Pago.fecha_reembolso.is_(None),
+    )
     fin_estado = (
         select(Pago.estado)
         .where(Pago.pedido_id == Pedido.id_pedido, Pago.tipo == "FINAL")
@@ -216,9 +234,12 @@ def _condiciones_tabs() -> dict:
                 and_(ant.is_(None), fin == "CONFIRMADO"),  # cobro único: sin anticipo
             ),
         ),
-        "reembolsos": and_(Pedido.estatus == "CANCELADO", ant == "CONFIRMADO", ant_reemb.is_(None)),
+        "reembolsos": and_(Pedido.estatus == "CANCELADO", ant_reemb),
         # todo lo vivo, más lo cancelado que movió dinero; los cancelados sin cobros no estorban
-        "todos": or_(activo, ant == "CONFIRMADO"),
+        "todos": or_(
+            activo,
+            exists().where(Pago.pedido_id == Pedido.id_pedido, Pago.estado == "CONFIRMADO"),
+        ),
     }
 
 

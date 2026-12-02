@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.textos import Texto
+
 
 class DatosDistribuidor(BaseModel):
     """Solo para el rol distribuidor."""
@@ -18,8 +20,8 @@ class DatosDistribuidor(BaseModel):
 class DatosBancariosIn(BaseModel):
     """Datos para recibir las transferencias del anticipo. Los tres son obligatorios."""
 
-    banco: str = Field(min_length=1, max_length=100)
-    titular: str = Field(min_length=1, max_length=200)
+    banco: Texto = Field(min_length=1, max_length=100)
+    titular: Texto = Field(min_length=1, max_length=200)
     clabe: str = Field(pattern=r"^[0-9]{18}$")
 
     @field_validator("banco", "titular")

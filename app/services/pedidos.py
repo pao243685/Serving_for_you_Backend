@@ -31,6 +31,7 @@ from app.schemas.pedido import (
     ResumenMisPedidos,
     TabPedidos,
 )
+from app.services.imagenes import url_para_mostrar
 
 TABS: dict[str, tuple[str, ...]] = {
     "activos": ("PENDIENTE", "POR_VALIDAR", "EN_PROCESO", "EN_ENVIO"),
@@ -72,11 +73,28 @@ def _referencia(id_pedido: uuid.UUID, tipo: str) -> str:
     return f"SFY-{id_pedido.hex[:8].upper()}-{'A' if tipo == 'ANTICIPO' else 'F'}"
 
 
+ESTADOS_EFECTIVO = ("EN_ENVIO", "ENTREGADO")  # el efectivo se recibe al entregar
+
+
+def _por_reembolsar(pedido: Pedido, pagos: list[Pago]) -> list[Pago]:
+    """Pagos cobrados de un pedido cancelado que aún no se devuelven (anticipo y final)."""
+    if pedido.estatus != "CANCELADO":
+        return []
+    return [x for x in pagos if x.estado == "CONFIRMADO" and x.fecha_reembolso is None]
+
+
 def _acciones(pedido: Pedido, anticipo: Pago | None, final: Pago | None) -> AccionesPedido:
     """Qué se puede hacer con el pedido en su estado actual (lo ejecuta el rol que toca)."""
     est = pedido.estatus
     ant = anticipo.estado if anticipo is not None else None
     anticipo_ok = ant == "CONFIRMADO"
+    liquidable = (
+        est in ("EN_PROCESO", "EN_ENVIO", "ENTREGADO")
+        and anticipo_ok
+        and final is not None
+        and final.estado not in ("CONFIRMADO", "ANULADO")
+    )
+    pagos = [x for x in (anticipo, final) if x is not None]
     return AccionesPedido(
         subir_comprobante=est == "PENDIENTE" and ant in ("PENDIENTE", "RECHAZADO"),
         cancelar_cliente=est in CANCELABLES_CLIENTE,
@@ -85,24 +103,18 @@ def _acciones(pedido: Pedido, anticipo: Pago | None, final: Pago | None) -> Acci
         completar_armado=est == "EN_PROCESO",
         confirmar_entrega=est in ("EN_PROCESO", "EN_ENVIO"),
         cancelar_proveedor=est in CANCELABLES_PROVEEDOR,
-        registrar_liquidacion=(
-            est in ("EN_PROCESO", "EN_ENVIO", "ENTREGADO")
-            and anticipo_ok
-            and final is not None
-            and final.estado not in ("CONFIRMADO", "ANULADO")
-        ),
-        registrar_reembolso=(
-            est == "CANCELADO" and anticipo_ok and anticipo.fecha_reembolso is None
-        ),
+        registrar_liquidacion=liquidable,
+        liquidar_en_efectivo=liquidable and est in ESTADOS_EFECTIVO,
+        registrar_reembolso=bool(_por_reembolsar(pedido, pagos)),
     )
 
 
 def _estado_cobro(pedido: Pedido, anticipo: Pago | None, final: Pago | None) -> str:
-    confirmado = anticipo is not None and anticipo.estado == "CONFIRMADO"
     if pedido.estatus == "CANCELADO":
-        if not confirmado:
+        pagos = [x for x in (anticipo, final) if x is not None]
+        if not any(x.estado == "CONFIRMADO" for x in pagos):
             return "SIN_COBROS"
-        return "REEMBOLSADO" if anticipo.fecha_reembolso is not None else "REEMBOLSO_PENDIENTE"
+        return "REEMBOLSO_PENDIENTE" if _por_reembolsar(pedido, pagos) else "REEMBOLSADO"
     if anticipo is None and final is not None and final.estado == "CONFIRMADO":
         return "PAGADO"  # cobro único: se pagó todo de una vez, sin anticipo
     if anticipo is None or anticipo.estado in ("PENDIENTE", "RECHAZADO"):
@@ -211,24 +223,21 @@ def _armar(db: Session, pedidos: list[Pedido]) -> list[PedidoOut]:
                         estado=x.estado,
                         metodo=x.metodo,
                         referencia=x.referencia,
-                        comprobante_url=x.comprobante_url,
+                        comprobante_url=url_para_mostrar(x.comprobante_url),
                         motivo_rechazo=x.motivo_rechazo,
                         fecha_creacion=_utc(x.fecha_creacion),
                         fecha_comprobante=_utc(x.fecha_comprobante),
                         fecha_validacion=_utc(x.fecha_validacion),
                         fecha_reembolso=_utc(x.fecha_reembolso),
-                        comprobante_reembolso_url=x.comprobante_reembolso_url,
+                        comprobante_reembolso_url=url_para_mostrar(x.comprobante_reembolso_url),
                     )
                     for x in ps
                 ],
                 anticipo_pagado=anticipo_ok,
                 saldo_restante=_dinero(saldo),
                 cancelable_por_cliente=p.estatus in CANCELABLES_CLIENTE,
-                reembolso_pendiente=(
-                    p.estatus == "CANCELADO"
-                    and anticipo_ok
-                    and anticipo.fecha_reembolso is None
-                ),
+                reembolso_pendiente=bool(_por_reembolsar(p, ps)),
+                monto_por_reembolsar=_dinero(sum(x.monto for x in _por_reembolsar(p, ps))),
                 monto_cobrado=_dinero(sum(x.monto for x in ps if x.estado == "CONFIRMADO")),
                 estado_cobro=_estado_cobro(p, anticipo, final),
                 acciones=_acciones(p, anticipo, final),
@@ -552,8 +561,8 @@ def _cancelar(db: Session, pedido: Pedido, por: str, motivo: str | None) -> Pedi
             update(Stock).where(Stock.id_stock == a.stock_id).values(stock=Stock.stock + a.cantidad)
         )
 
-    # Pagos: lo no cobrado se anula. Un anticipo ya CONFIRMADO se queda así (hay que
-    # reembolsarlo; el pedido lo marca con reembolso_pendiente).
+    # Pagos: lo no cobrado se anula. Lo ya CONFIRMADO (anticipo y, si se pagó, el final) se
+    # queda así: hay que reembolsarlo y el pedido lo marca con reembolso_pendiente.
     for pago in db.scalars(select(Pago).where(Pago.pedido_id == id_pedido)):
         if pago.estado in ("PENDIENTE", "POR_VALIDAR") or (pago.tipo == "FINAL" and pago.estado != "CONFIRMADO"):
             pago.estado = "ANULADO"

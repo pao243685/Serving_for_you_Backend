@@ -19,6 +19,13 @@ class Settings(BaseSettings):
     zona_horaria_horas: int = -6
     # /docs, /redoc y /openapi.json. Pon DOCS_ENABLED=false para ocultarlos en producción
     docs_enabled: bool = True
+    # Imágenes: bucket de S3 donde se guardan (vacío = subida desactivada). Las credenciales
+    # salen del rol de la EC2 (LabInstanceProfile); no se guardan llaves en el servidor.
+    s3_imagenes_bucket: str = ""
+    aws_region: str = "us-east-1"
+    imagen_max_mb: int = 5
+    # Los comprobantes de pago son privados: se entregan con un enlace firmado que vence
+    comprobante_url_minutos: int = 60
 
     @property
     def origins_list(self) -> list[str]:

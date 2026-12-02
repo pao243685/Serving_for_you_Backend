@@ -1,12 +1,14 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Request, UploadFile
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_distribuidor
+from app.api.routers.imagenes import leer_archivo
 from app.core.database import get_db
 from app.core.limiter import limiter
 from app.schemas.perfil import DatosBancariosIn, PerfilOut
+from app.services import imagenes as imagenes_service
 from app.services import perfil as perfil_service
 
 router = APIRouter(tags=["auth"])
@@ -48,3 +50,17 @@ def actualizar_datos_bancarios(
 ):
     """Actualiza los datos bancarios existentes del distribuidor con la sesión iniciada."""
     return perfil_service.actualizar_datos_bancarios(db, id_distribuidor, data)
+
+
+@router.put("/me/imagen", response_model=PerfilOut)
+@limiter.limit("10/minute")
+async def cambiar_imagen(
+    request: Request,
+    archivo: UploadFile = File(),
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+):
+    """Sube la foto o el logo de quien tiene la sesión (JPG, PNG o WebP, máximo 5 MB) a S3 y
+    guarda su URL en el perfil. Reemplaza la anterior. Devuelve el perfil actualizado."""
+    url = imagenes_service.subir("perfil", await leer_archivo(archivo))
+    return perfil_service.guardar_imagen(db, user, url)

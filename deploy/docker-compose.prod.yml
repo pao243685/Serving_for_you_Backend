@@ -17,6 +17,10 @@ services:
       REDIS_URL: ""
       DOCS_ENABLED: ${DOCS_ENABLED:-true}
       ZONA_HORARIA_HORAS: ${ZONA_HORARIA_HORAS:--6}
+      # Imágenes en S3 (bucket sfy-imagenes-...). Las credenciales vienen del rol de la EC2
+      S3_IMAGENES_BUCKET: ${S3_IMAGENES_BUCKET:-}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_DEFAULT_REGION: ${AWS_REGION:-us-east-1}
       # Caddy publica la API bajo /api (y quita el prefijo): así /api/docs carga /api/openapi.json
       UVICORN_ROOT_PATH: /api
     ports:
